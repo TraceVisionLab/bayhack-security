@@ -72,6 +72,7 @@ export function useLocalPreference<T>(key: string, initial: T): [T, (v: T | ((pr
 export function useTilt<T extends HTMLElement>(maxDeg = 7) {
   const ref = useRef<T | null>(null);
   const onPointerMove = useCallback((event: React.PointerEvent<T>) => {
+    if (event.pointerType !== "mouse") return;
     const el = event.currentTarget;
     const rect = el.getBoundingClientRect();
     const px = (event.clientX - rect.left) / rect.width - 0.5;
@@ -87,6 +88,31 @@ export function useTilt<T extends HTMLElement>(maxDeg = 7) {
     el.style.setProperty("--ry", "0deg");
   }, []);
   return { ref, onPointerMove, onPointerLeave };
+}
+
+/** Reveals content once it approaches the viewport; it stays visible afterwards. */
+export function useReveal(rootMargin = "120px") {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    if (!("IntersectionObserver" in window)) {
+      setVisible(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin, threshold: 0 });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [rootMargin]);
+
+  return { ref, visible };
 }
 
 /** Ticks every second; used for mute expiry and live clocks. */

@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { Box, CalendarClock, ChevronLeft, Home, ScanSearch, Settings2, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, Box, CalendarClock, ChevronLeft, Home, ScanSearch, Settings2, TriangleAlert, X } from "lucide-react";
 import { errorMessage } from "../format";
+import { useReveal } from "../hooks";
 
 export function IconButton(props: {
   label: string; children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string;
@@ -40,6 +42,49 @@ export function Spinner(props: { label?: string }) {
       <span className="spinner" aria-hidden />
       <p>{props.label ?? "正在加载…"}</p>
     </div>
+  );
+}
+
+export function Reveal(props: { children: ReactNode; className?: string; delay?: number }) {
+  const { ref, visible } = useReveal();
+  return (
+    <div
+      ref={ref}
+      className={`reveal${visible ? " is-visible" : ""}${props.className ? ` ${props.className}` : ""}`}
+      style={props.delay ? { "--reveal-delay": `${props.delay}ms` } as React.CSSProperties : undefined}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+export function ScrollToTop() {
+  const [visible, setVisible] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const container = document.querySelector<HTMLElement>(".trace__body");
+    const getScrollTop = () => container ? container.scrollTop : window.scrollY;
+    const update = () => setVisible(getScrollTop() > 420);
+    update();
+    const target = container ?? window;
+    target.addEventListener("scroll", update, { passive: true });
+    return () => target.removeEventListener("scroll", update);
+  }, [pathname]);
+  const toTop = () => {
+    const container = document.querySelector<HTMLElement>(".trace__body");
+    if (container) container.scrollTo({ top: 0, behavior: "smooth" });
+    else window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  return (
+    <button
+      type="button"
+      className={`scroll-top${visible ? " is-visible" : ""}`}
+      aria-label="返回顶部"
+      onClick={toTop}
+      tabIndex={visible ? 0 : -1}
+    >
+      <ArrowUp size={19} aria-hidden />
+    </button>
   );
 }
 

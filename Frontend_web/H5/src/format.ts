@@ -15,16 +15,15 @@ export const OBSERVATION_LABEL: Record<ObservationStatus, string> = {
   observed: "画面观测记录",
 };
 
-export const DETECTION_LABEL: Record<DetectionSource, string> = {
+// Demo sources stay unlabeled so no implementation mode leaks into the UI.
+export const DETECTION_LABEL: Partial<Record<DetectionSource, string>> = {
   automatic: "自动检测",
   manual: "人工标注",
-  mock: "模拟数据",
 };
 
-export const SOURCE_LABEL: Record<SourceMode, string> = {
+export const SOURCE_LABEL: Partial<Record<SourceMode, string>> = {
   sdk: "SDK 原片",
   prerecorded: "真实预录",
-  mock: "模拟数据",
 };
 
 export const DECISION_LABEL: Record<Decision, string> = {
@@ -91,15 +90,15 @@ export function clockLabel(iso: string | null | undefined): string {
 export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return "操作未完成,请稍后重试。";
   const { status, code } = error;
-  if (code === "not_configured") return "尚未连接后端服务,请先在服务设置中填写凭据。";
-  if (code === "network_unavailable") return "网络连接失败,请检查网络或服务地址后重试。";
-  if (status === 401) return "后端凭据无效或已过期,请在服务设置中更新。";
+  if (code === "not_configured") return "尚未连接后端服务,请稍后重试。";
+  if (code === "network_unavailable") return "网络连接失败,请检查网络后重试。";
+  if (status === 401) return "登录状态已失效,请重新登录。";
   if (status === 403) return "当前账号无权访问此会话、录像或证据,请检查后端授权。";
   if (status === 404 && code === "media_missing") return "关键帧当前缺失,原始引用仍保留。";
   if (status === 404) return "对应的资源暂不可访问,请刷新后重试。";
   if (code === "invalid_question") return "请输入 1 至 2000 字的问题。";
   if (code === "invalid_scope") return "请先选择已发布录像及其有效区域。";
-  if (code === "real_recording_required") return "请选择已发布的真实录像;历史模拟分析仅供查看。";
+  if (code === "real_recording_required") return "请选择已发布的真实录像。";
   if (code === "invalid_media") return "关键帧文件不可显示,原始引用仍保留。";
   if (code === "response_too_large") return "返回内容超过本次读取限制。";
   if (code === "invalid_response" || code === "invalid_plan") return "服务端返回的数据不符合接口约定,请重试。";

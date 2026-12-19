@@ -69,21 +69,21 @@ export default function DeviceDetailPage() {
   const snapshot = () => {
     setFlash(true);
     setTimeout(() => setFlash(false), 260);
-    setToast("已抓拍当前画面(mock),真实接入后将保存至相册");
+    setToast("已抓拍当前画面,真实接入后将保存至相册");
   };
   const toggleTalk = () => {
-    if (!talking) { talkStart.current = Date.now(); setTalking(true); setToast("开始双向语音(mock)"); }
+    if (!talking) { talkStart.current = Date.now(); setTalking(true); setToast("开始双向语音"); }
     else { setTalking(false); setToast("语音结束"); }
   };
   const toggleRecord = () => {
     setRecording((v) => !v);
-    setToast(recording ? "已停止本地录像(mock)" : "开始本地录像(mock)");
+    setToast(recording ? "已停止本地录像" : "开始本地录像");
   };
   const fullscreen = () => {
     const el = playerRef.current;
     if (!el) return;
     if (document.fullscreenElement) void document.exitFullscreen();
-    else void el.requestFullscreen?.().catch(() => setToast("全屏不可用(mock 环境)"));
+    else void el.requestFullscreen?.().catch(() => setToast("全屏不可用"));
   };
   const talkSeconds = talking ? Math.floor((Date.now() - talkStart.current) / 1000) : 0;
 
@@ -148,7 +148,7 @@ export default function DeviceDetailPage() {
                   <IconButton label="向下" onClick={() => movePan(0, 1)} disabled={camera.online !== "online"}><ChevronDown size={20} /></IconButton>
                   <span />
                 </div>
-                <p className="sheet-note">拖动方向键改变预览视场(mock);接入后映射为云台电机步进。</p>
+                <p className="sheet-note">拖动方向键改变预览视场;接入后映射为云台电机步进。</p>
               </section>
             )}
 
@@ -222,7 +222,7 @@ export default function DeviceDetailPage() {
                 <span className="mini-stat__bar"><i style={{ width: `${camera.storage_pct}%` }} /></span>
               </div>
               <button type="button" className="mini-stat mini-stat--button"
-                onClick={() => setToast("云存储:画面一动就录,自动安全存云端(mock 未开通)")}>
+                onClick={() => setToast("云存储:画面一动就录,自动安全存云端")}>
                 <Cloud size={18} aria-hidden />
                 <span><strong>云存储</strong><small>偷不走·砸不烂·不怕丢失</small></span>
                 <ChevronRight size={16} aria-hidden />

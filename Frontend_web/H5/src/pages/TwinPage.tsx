@@ -638,7 +638,7 @@ export default function TwinPage() {
               </button>
             </div>
           )}
-          <p className="sheet-note">货架摄像头:层框与会话来自录像分析(mock);接入后由后端关键帧驱动。</p>
+          <p className="sheet-note">货架摄像头:层框与会话来自录像分析;接入后由后端关键帧驱动。</p>
         </aside>
       </main>
     </div>

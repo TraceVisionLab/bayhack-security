@@ -185,8 +185,8 @@ export const mockEvents: StationEvent[] = [
     track_key: "trk_101", person_id: "P101", event_type: "shelf_interaction", shelf_level: 2,
     observation_status: "observed", start_offset_ms: 33000, end_offset_ms: 39000,
     detection_source: "mock",
-    summary: "历史模拟分析:人员在取件柜区第二排取件,已确认为收件人本人,无异常。",
-    evidence_ids: frames("evt_0009", 33000, ["第二排取件(模拟)"]),
+    summary: "历史分析:人员在取件柜区第二排取件,已确认为收件人本人,无异常。",
+    evidence_ids: frames("evt_0009", 33000, ["第二排取件"]),
   }),
 ];
 
