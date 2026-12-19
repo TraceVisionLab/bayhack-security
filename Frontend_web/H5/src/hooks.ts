@@ -1,0 +1,100 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isAbort } from "./format";
+
+/** Async loader with abort + reload, mirroring pages' data needs. */
+export function useLoad<T>(
+  loader: ((signal: AbortSignal) => Promise<T>) | null,
+  deps: unknown[],
+): { data: T | null; error: unknown; loading: boolean; reload: () => void } {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(Boolean(loader));
+  const [nonce, setNonce] = useState(0);
+  const loaderRef = useRef(loader);
+  loaderRef.current = loader;
+
+  useEffect(() => {
+    const active = loaderRef.current;
+    if (!active) {
+      setData(null);
+      setLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    active(controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) {
+          setData(value);
+          setLoading(false);
+        }
+      },
+      (err: unknown) => {
+        if (!controller.signal.aborted && !isAbort(err)) {
+          setError(err);
+          setLoading(false);
+        }
+      },
+    );
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, nonce]);
+
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  return { data, error, loading, reload };
+}
+
+/** Local preference persisted to localStorage, with a typed default. */
+export function useLocalPreference<T>(key: string, initial: T): [T, (v: T | ((prev: T) => T)) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback((next: T | ((prev: T) => T)) => {
+    setValue((prev) => {
+      const resolved = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      try { window.localStorage.setItem(key, JSON.stringify(resolved)); } catch { /* noop */ }
+      return resolved;
+    });
+  }, [key]);
+  return [value, set];
+}
+
+/**
+ * Pointer-tracked 3D tilt for cards: returns handlers to spread on an element
+ * and sets CSS variables --rx/--ry consumed by .tilt / .tilt__shine.
+ */
+export function useTilt<T extends HTMLElement>(maxDeg = 7) {
+  const ref = useRef<T | null>(null);
+  const onPointerMove = useCallback((event: React.PointerEvent<T>) => {
+    const el = event.currentTarget;
+    const rect = el.getBoundingClientRect();
+    const px = (event.clientX - rect.left) / rect.width - 0.5;
+    const py = (event.clientY - rect.top) / rect.height - 0.5;
+    el.style.setProperty("--rx", `${(-py * maxDeg).toFixed(2)}deg`);
+    el.style.setProperty("--ry", `${(px * maxDeg).toFixed(2)}deg`);
+    el.style.setProperty("--mx", `${((px + 0.5) * 100).toFixed(1)}%`);
+    el.style.setProperty("--my", `${((py + 0.5) * 100).toFixed(1)}%`);
+  }, [maxDeg]);
+  const onPointerLeave = useCallback((event: React.PointerEvent<T>) => {
+    const el = event.currentTarget;
+    el.style.setProperty("--rx", "0deg");
+    el.style.setProperty("--ry", "0deg");
+  }, []);
+  return { ref, onPointerMove, onPointerLeave };
+}
+
+/** Ticks every second; used for mute expiry and live clocks. */
+export function useNow(intervalMs = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}

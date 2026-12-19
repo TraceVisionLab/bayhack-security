@@ -1,0 +1,136 @@
+import type { ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { Box, CalendarClock, ChevronLeft, Home, ScanSearch, Settings2, TriangleAlert, X } from "lucide-react";
+import { errorMessage } from "../format";
+
+export function IconButton(props: {
+  label: string; children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string;
+}) {
+  return (
+    <button type="button" aria-label={props.label} title={props.label}
+      className={"icon-btn" + (props.className ? ` ${props.className}` : "")}
+      onClick={props.onClick} disabled={props.disabled}>
+      {props.children}
+    </button>
+  );
+}
+
+export function SubHeader(props: { title: string; back?: string; right?: ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <header className="sub-header">
+      <IconButton label="返回" onClick={() => (props.back ? navigate(props.back) : navigate(-1))}>
+        <ChevronLeft size={24} />
+      </IconButton>
+      <h1>{props.title}</h1>
+      <div className="sub-header__right">{props.right}</div>
+    </header>
+  );
+}
+
+export type TagTone = "blue" | "green" | "amber" | "red" | "gray" | "neutral" | "silver";
+
+export function Tag(props: { tone?: TagTone; children: ReactNode }) {
+  return <span className={"tag tag--" + (props.tone ?? "neutral")}>{props.children}</span>;
+}
+
+export function Spinner(props: { label?: string }) {
+  return (
+    <div className="state-block" role="status">
+      <span className="spinner" aria-hidden />
+      <p>{props.label ?? "正在加载…"}</p>
+    </div>
+  );
+}
+
+export function EmptyState(props: { title: string; detail?: string }) {
+  return (
+    <div className="state-block">
+      <ScanSearch size={30} className="state-block__icon" aria-hidden />
+      <p className="state-block__title">{props.title}</p>
+      {props.detail && <p className="state-block__detail">{props.detail}</p>}
+    </div>
+  );
+}
+
+export function ErrorState(props: { error: unknown; title?: string; onRetry?: () => void }) {
+  return (
+    <div className="state-block" role="alert">
+      <TriangleAlert size={30} className="state-block__icon state-block__icon--red" aria-hidden />
+      <p className="state-block__title">{props.title ?? "暂时无法读取数据"}</p>
+      <p className="state-block__detail">{errorMessage(props.error)}</p>
+      {props.onRetry && (
+        <button type="button" className="btn btn--ghost" onClick={props.onRetry}>重试</button>
+      )}
+    </div>
+  );
+}
+
+export function Sheet(props: {
+  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; tall?: boolean;
+}) {
+  return (
+    <div className="sheet-root" role="dialog" aria-modal="true" aria-label={props.title}>
+      <button type="button" className="sheet-backdrop" aria-label="关闭" onClick={props.onClose} />
+      <section className={"sheet" + (props.tall ? " sheet--tall" : "")}>
+        <div className="sheet__grab" aria-hidden />
+        <header className="sheet__head">
+          <h2>{props.title}</h2>
+          <IconButton label="关闭" onClick={props.onClose}><X size={20} /></IconButton>
+        </header>
+        <div className="sheet__body">{props.children}</div>
+        {props.footer && <footer className="sheet__foot">{props.footer}</footer>}
+      </section>
+    </div>
+  );
+}
+
+const NAV_ITEMS = [
+  { to: "/", label: "首页", icon: Home },
+  { to: "/events", label: "事件", icon: CalendarClock },
+  { to: "/trace", label: "追溯", icon: ScanSearch, center: true },
+  { to: "/twin", label: "孪生", icon: Box },
+  { to: "/profile", label: "我的", icon: Settings2 },
+] as const;
+
+export function BottomNav() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const active = (to: string) => to === "/" ? pathname === "/" : pathname.startsWith(to);
+  return (
+    <nav className="bottom-nav" aria-label="主导航">
+      {NAV_ITEMS.map((item) => {
+        const Icon = item.icon;
+        const isActive = active(item.to);
+        if ("center" in item && item.center) {
+          return (
+            <button key={item.to} type="button" aria-current={isActive ? "page" : undefined}
+              className={"bottom-nav__center" + (isActive ? " is-active" : "")}
+              onClick={() => navigate(item.to)} aria-label={item.label}>
+              <span className="bottom-nav__orb"><Icon size={22} /></span>
+              <span>{item.label}</span>
+            </button>
+          );
+        }
+        return (
+          <button key={item.to} type="button" aria-current={isActive ? "page" : undefined}
+            className={"bottom-nav__item" + (isActive ? " is-active" : "")}
+            onClick={() => navigate(item.to)}>
+            <Icon size={21} />
+            <span>{item.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function StatusPill(props: { online: "online" | "offline" | "unknown" }) {
+  const label = props.online === "online" ? "在线" : props.online === "offline" ? "离线" : "状态未知";
+  return (
+    <span className={"status-pill status-pill--" + props.online}>
+      <span className="status-pill__dot" aria-hidden />
+      {label}
+    </span>
+  );
+}
