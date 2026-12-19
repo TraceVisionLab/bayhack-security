@@ -1,0 +1,9 @@
+请使用附件 BayHack-RK3568-Agent开发包.zip。
+
+你负责 BayHack 的 LubanCat-2 RK3568 货架 B。请解压到独立目录，先读 START_HERE.md 和 02 任务书，执行 python3 tools/visit.py。在当前板上完成编码、运行和测试，不覆盖系统驱动或原项目改动。
+
+检查 MIPI、ISP、RKNN Lite2 和运行库。分别验证 pose/shelf.rknn、reid/osnet.rknn，按权重说明使用各自的预处理。参考 reference/partrace 的 detector.py、reach.py 和旧观测回放，实现真实货架按层标定、连续动作筛选及合并。同一人同一货架的连续操作合成一条事件，滤掉路过、短擦和静止手腕。
+
+查询提交 3–5 次独立观测和同帧竞争信息，后端比对。本板不建档。通过筛选的交互必须上报，人物未知用 null，层数未知用 -1，附复核原因。每次传原片和标注片，另有 0–5 个关键时刻，每个时刻一对同名原图和标注图。画面内标注，不加侧栏，不传坐标。
+
+先按 openapi-edge-proposal.yaml、proposal/04、05、peers.json 和 mock-manifests 做模拟联调，再接新版测试服务。交付代码、标定工具和配置、启停命令、回放及性能记录，覆盖多人、漏帧、零帧、遮挡和断网。未完成的现场校准单独列出。

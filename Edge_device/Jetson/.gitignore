@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.engine
+var/models/*
+!var/models/.gitkeep
+var/replay/*
+!var/replay/.gitkeep
+var/queue/*
+!var/queue/.gitkeep
+var/logs/*
+!var/logs/.gitkeep
+var/mock-server/*
+!var/mock-server/.gitkeep

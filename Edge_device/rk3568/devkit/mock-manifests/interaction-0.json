@@ -1,0 +1,25 @@
+{
+  "recording": {
+    "started_at": "2026-12-19T02:15:00.000Z",
+    "ended_at": "2026-12-19T02:15:10.000Z",
+    "file_name": "20261219T021500000Z_20261219T021510000Z.mp4"
+  },
+  "event": {
+    "human_id": null,
+    "action": "interaction",
+    "camera_id": "shelf-demo",
+    "started_at": "2026-12-19T02:15:03.000Z",
+    "ended_at": "2026-12-19T02:15:07.000Z"
+  },
+  "action_detail": {
+    "shelf_id": null,
+    "levels": -1,
+    "review_reasons": [
+      "shelf_unknown",
+      "level_unknown",
+      "interaction_uncertain",
+      "insufficient_frames"
+    ],
+    "images": []
+  }
+}

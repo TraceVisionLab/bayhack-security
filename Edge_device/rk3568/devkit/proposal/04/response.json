@@ -1,0 +1,7 @@
+{
+  "exists": true,
+  "human_id": "H1",
+  "similarity": 0.9216,
+  "metric": "cosine",
+  "decision": "matched"
+}

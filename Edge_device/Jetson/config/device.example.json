@@ -1,0 +1,46 @@
+{
+  "device": {
+    "camera_id": "replace-at-site",
+    "camera_source": "/dev/video0",
+    "width": 1280,
+    "height": 720,
+    "capture_fps": 25,
+    "inference_fps": 10
+  },
+  "direction": {
+    "entry_direction": null,
+    "calibration_valid": false,
+    "smooth_window_ms": 200,
+    "minimum_samples": 3,
+    "stable_ms": 200,
+    "max_gap_ms": 500,
+    "minimum_displacement_ratio": 0.08
+  },
+  "models": {
+    "pose_engine": "var/models/door.engine",
+    "osnet_engine": "var/models/osnet.engine"
+  },
+  "recording": {
+    "codec": "h264",
+    "pre_roll_seconds": 3,
+    "post_roll_seconds": 3,
+    "ring_buffer_seconds": 120,
+    "max_queue_bytes": 536870912
+  },
+  "backend": {
+    "base_url": "http://127.0.0.1:18080",
+    "contract": "proposal",
+    "timeout_seconds": 10
+  },
+  "replay": {
+    "default_start_utc": null,
+    "realtime": true,
+    "playback_rate": 1.0,
+    "upload_directory": "var/replay"
+  },
+  "storage": {
+    "queue_directory": "var/queue",
+    "event_directory": "var/events",
+    "max_queue_bytes": 2147483648
+  }
+}

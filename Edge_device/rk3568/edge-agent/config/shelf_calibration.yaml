@@ -1,0 +1,49 @@
+shelves:
+- id: replay-baseline
+  levels:
+  - level: 1
+    polygon:
+    - - 361.9
+      - 887.3
+    - - 548.0
+      - 1109.0
+    - - 553.6
+      - 1229.3
+    - - 382.6
+      - 968.1
+  - level: 2
+    polygon:
+    - - 356.3
+      - 718.1
+    - - 529.2
+      - 907.9
+    - - 548.0
+      - 1058.3
+    - - 375.0
+      - 872.2
+  - level: 3
+    polygon:
+    - - 346.9
+      - 575.2
+    - - 533.0
+      - 723.7
+    - - 540.5
+      - 851.5
+    - - 384.4
+      - 708.7
+  - level: 4
+    polygon:
+    - - 388.2
+      - 302.6
+    - - 707.8
+      - 421.1
+    - - 553.6
+      - 646.7
+    - - 363.8
+      - 562.1
+第三方:
+  source: devkit/reference/observations.jsonl first-row polygons (replay baseline
+    only)
+  source_width: 720
+  source_height: 1280
+  note: NOT a field calibration; re-calibrate on site before deployment

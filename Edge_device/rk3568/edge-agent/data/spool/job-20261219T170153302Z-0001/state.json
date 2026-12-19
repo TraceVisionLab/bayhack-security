@@ -1,0 +1,9 @@
+{
+  "job_id": "job-20261219T170153302Z-0001",
+  "state": "unknown_result",
+  "attempts": 1,
+  "updated_at_utc": "2026-12-19T17:06:14.954783+00:00",
+  "last_error": "upload transport error: ('Connection aborted.', TimeoutError('timed out'))",
+  "last_status": null,
+  "next_attempt_after": null
+}

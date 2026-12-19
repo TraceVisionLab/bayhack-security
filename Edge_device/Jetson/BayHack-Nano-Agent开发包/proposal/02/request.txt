@@ -1,0 +1,2 @@
+curl -i "$BASE_URL/api/v1/person-profiles" -F 'profile=@profile.json;type=application/json' \
+  -F 'cover=@cover.jpg;type=image/jpeg'

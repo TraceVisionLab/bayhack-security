@@ -1,0 +1,22 @@
+# BayHack RK3568 shelf-B edge agent (live MIPI source).
+# Install: sudo cp scripts/shelf-agent.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now shelf-agent
+# Adjust paths if the project is moved.
+[Unit]
+Description=BayHack RK3568 shelf interaction agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/cat/bayhack-security/Edge_device/rk3568/edge-agent
+Environment=PYTHONPATH=src
+ExecStart=/home/cat/bayhack-security/Edge_device/rk3568/edge-agent/.venv/bin/python -m shelf_agent.app --config config/default.yaml --source mipi:/dev/video-camera0
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

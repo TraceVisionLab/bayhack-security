@@ -1,0 +1,44 @@
+{
+  "recording": {
+    "started_at": "2026-12-19T17:02:03.415Z",
+    "ended_at": "2026-12-19T17:02:15.130Z",
+    "file_name": "20261219T170203415Z_20261219T170215130Z.mp4"
+  },
+  "event": {
+    "human_id": null,
+    "action": "interaction",
+    "camera_id": "shelf-b",
+    "started_at": "2026-12-19T17:02:06.319Z",
+    "ended_at": "2026-12-19T17:02:13.628Z"
+  },
+  "action_detail": {
+    "shelf_id": "replay-baseline",
+    "levels": -1,
+    "review_reasons": [
+      "level_unknown",
+      "interaction_uncertain"
+    ],
+    "images": [
+      {
+        "file_name": "20261219T170206018Z.jpg",
+        "captured_at": "2026-12-19T17:02:06.018Z"
+      },
+      {
+        "file_name": "20261219T170206419Z.jpg",
+        "captured_at": "2026-12-19T17:02:06.419Z"
+      },
+      {
+        "file_name": "20261219T170207520Z.jpg",
+        "captured_at": "2026-12-19T17:02:07.520Z"
+      },
+      {
+        "file_name": "20261219T170207721Z.jpg",
+        "captured_at": "2026-12-19T17:02:07.721Z"
+      },
+      {
+        "file_name": "20261219T170213929Z.jpg",
+        "captured_at": "2026-12-19T17:02:13.929Z"
+      }
+    ]
+  }
+}

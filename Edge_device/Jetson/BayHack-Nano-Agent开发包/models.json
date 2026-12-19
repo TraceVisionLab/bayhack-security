@@ -1,0 +1,52 @@
+{
+  "repositories": [
+    {
+      "name": "ParTrace Vision",
+      "git": "https://github.com/SUertee/partrace-vision.git",
+      "commit": "f07ab2ac60df2c8e8f560e800be2501742c26302"
+    },
+    {
+      "name": "CosmoEdge",
+      "git": "https://github.com/cosmo-wander-ai/cosmo-edge.git",
+      "commit": "c7f7028c2dd4ea412e063aa5f3c700551439914a"
+    },
+    {
+      "name": "BayHack Security",
+      "git": "https://gitee.com/viwe-monai/bayhack-security.git",
+      "commit": "c67a748044d673575e43bbfdd938573dc6537bf9"
+    }
+  ],
+  "weights": [
+    {
+      "path": "weights/yolo26n-pose.pt",
+      "description": "姿态原始权重",
+      "source": "vision/models/yolo26n-pose.pt",
+      "sha256": "eb3bb8268828aeaf515cec23a4bfafd793944a86fe9af94ba7823609c14522a9",
+      "bytes": 7878574
+    },
+    {
+      "path": "weights/osnet_x0_5_msmt17.pth",
+      "description": "行人外观原始权重",
+      "source": "vision/models/reid/osnet_x0_5_msmt17.pth",
+      "sha256": "e96cbd20ee9cc3c6dcc0e8f4fbba8c8069d47647a5a96a59ce381fb785c54f68",
+      "bytes": 11071767
+    },
+    {
+      "path": "pose/yolo26n-pose.onnx",
+      "description": "姿态静态图",
+      "source": "weights/yolo26n-pose.pt",
+      "sha256": "e25c11e90e2aada4b3eac1abb1769b1641b11b67e1e615179da609a39e23f7d6",
+      "bytes": 12111333
+    },
+    {
+      "path": "reid/osnet.onnx",
+      "description": "行人静态图",
+      "source": "weights/osnet_x0_5_msmt17.pth",
+      "sha256": "5e4e4dfe5e1811b932145a775a134f3b297e5be4355f82606fc80f3b6261c399",
+      "bytes": 2592874
+    }
+  ],
+  "pose_source": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-pose.pt",
+  "reid_source": "https://drive.google.com/file/d/1DHgmb6XV4fwG3n-CnCM0zdL9nMsZ9_RF/view",
+  "contract_sha256": "8404e06efe37afd09f34ab6bd8d5df5645d3a62cd769a38ba848854d1af64224"
+}
