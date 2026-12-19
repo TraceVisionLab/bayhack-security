@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change edge-multitemplate-dual-media. Update Purpose after archive.
+服务端多行探针与多模板人物档案的余弦比对规则：门口（in/out）行分聚合与占用防重、货架（interaction）单请求整段一对一判定，输出 matched/no_match/ambiguous/insufficient_support 四态决策，阈值可按请求覆盖。
 
 ## Requirements
 
