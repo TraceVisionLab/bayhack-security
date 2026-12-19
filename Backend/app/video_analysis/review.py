@@ -18,18 +18,27 @@ class Declaration:
     anchors: list[int]
 
     @classmethod
-    def from_rows(cls, recording_start, recording_end, start, end, frames):
+    def from_rows(cls, recording_start, recording_end, start, end, shelf_id, levels, frames):
         duration = duration_ms(recording_start, recording_end)
         left, right = duration_ms(recording_start, start), duration_ms(recording_start, end)
         window = (left, right) if left is not None and right is not None else None
-        shelves = {row[0] for row in frames}
-        levels = {row[1] for row in frames}
-        offsets = [duration_ms(recording_start, parse_captured_at(row[2])) for row in frames]
-        valid = (len(frames) == 5 and duration is not None
+        # Event-level columns are authoritative; historical rows whose event
+        # columns are empty fall back to the first action-detail row.
+        if shelf_id is None and frames:
+            shelf_id = frames[0][0]
+        if levels is None and frames:
+            levels = frames[0][1]
+        if levels == -1:  # unknown level cannot be compared with an observation
+            levels = None
+        offsets = [
+            duration_ms(recording_start,
+                        (row[3] if len(row) > 3 else None) or parse_captured_at(row[2]))
+            for row in frames
+        ]
+        valid = (len(frames) <= 5 and duration is not None
                  and all(t is not None and 0 <= t <= duration for t in offsets)
                  and offsets == sorted(set(offsets)))
-        return cls(duration, window, shelves.pop() if valid and len(shelves) == 1 else None,
-                   levels.pop() if valid and len(levels) == 1 else None, offsets if valid else [])
+        return cls(duration, window, shelf_id, levels, offsets if valid else [])
 
 
 def _check(verdict, reason):

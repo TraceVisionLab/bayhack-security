@@ -59,11 +59,11 @@ def claim(pool, cfg: VideoConfig, worker_id: str) -> Job | None:
             return None
         event_id, kind, attempt = row
         key, *times = db.execute("""
-            SELECT r.file_path,r.started_at,r.ended_at,e.started_at,e.ended_at
+            SELECT r.file_path,r.started_at,r.ended_at,e.started_at,e.ended_at,e.shelf_id,e.levels
             FROM events e JOIN recordings r ON r.id=e.recording_id WHERE e.id=%s
         """, (event_id,)).fetchone()
         frames = db.execute("""
-            SELECT shelf_id,levels,image_path FROM action_details WHERE event_id=%s ORDER BY id
+            SELECT shelf_id,levels,image_path,captured_at FROM action_details WHERE event_id=%s ORDER BY id
         """, (event_id,)).fetchall()
         return Job(event_id, kind == "interaction", attempt, token, key,
                    Declaration.from_rows(*times, frames))

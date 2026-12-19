@@ -4,7 +4,7 @@
 
 ### Requirement: 事件分析独立持久化
 
-迁移 `005_video_analyses.sql` SHALL 仅新增 `video_analyses` 表及其索引，按 `event_id` 唯一关联已存在的 `events.id`，随事件删除清理对应分析。保留原有表的数据、列、约束和索引，核心表不增加反向引用，不为历史事件生成任务。
+迁移 `005_video_analyses.sql` SHALL 仅新增 `video_analyses` 表及其索引，按 `event_id` 唯一关联已存在的 `events.id`，随事件删除清理对应分析。保留原有表的数据、列、约束和索引，核心表不增加反向引用，不为历史事件生成任务。（迁移 `006`/`007` 经 `edge-multitemplate-dual-media` 另行调整核心表列，不在本要求范围内；本要求所述存量升级以 `005` 落地时点为准。）
 
 #### Scenario: 存量升级
 - **WHEN** 含事件、包裹与会话的数据库从迁移 004 升级到 005

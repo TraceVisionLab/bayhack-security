@@ -4,11 +4,15 @@
 
 ### Requirement: Get event detail
 
-系统 SHALL 通过 `GET /events/{event_id}` 一次返回 `event`（字段同列表项）、`recording`（`id`、`started_at`、`ended_at`、`human_id`、`action`、`duration_ms`、`media_available`、`media_url`、`offset_seconds`）、`frames`、`person` 与可空的 `video_analysis`。事件不存在返回 404 `not_found`，`event_id` 不是正整数返回 422 `validation_error`。
+系统 SHALL 通过 `GET /events/{event_id}` 一次返回 `event`（字段同列表项）、`recording`（`id`、`started_at`、`ended_at`、`human_id`、`action`、`duration_ms`、`media_available`、`media_url`、`annotated_media_available`、`annotated_media_url`、`offset_seconds`）、`frames`、`person` 与可空的 `video_analysis`。标注版可用性按标注存储键非空派生，`annotated_media_url` 为带 `variant=annotated` 的录像媒体路径，不可用时为 null。事件不存在返回 404 `not_found`，`event_id` 不是正整数返回 422 `validation_error`。
 
 #### Scenario: Interaction detail with frames and person
 - **WHEN** 调用方查询一条已建档人物的 interaction 事件
 - **THEN** 系统返回该事件、其录像、该事件全部关键帧与该人物的封面可用性
+
+#### Scenario: Annotated media fields present
+- **WHEN** 调用方查询的事件录像已保存标注版
+- **THEN** `recording.annotated_media_available` 为 true 且 `annotated_media_url` 指向标注版媒体；无标注版时分别为 false 与 null
 
 #### Scenario: Unknown event returns not_found
 - **WHEN** 调用方查询不存在的事件 id
@@ -34,7 +38,7 @@
 
 #### Scenario: 结果与原始层号不同
 - **WHEN** 原事件上报第 3 层，已完成的交互分析观察到第 2 层
-- **THEN** `event.levels` 和关键帧层号仍为 3，`video_analysis.interaction_review.observed.levels` 为 2，层号检查明确说明差异，并附可回放区间
+- **THEN** `event.levels`（事件级权威值）与帧行双写层号仍为 3，`video_analysis.interaction_review.observed.levels` 为 2，层号检查明确说明差异，并附可回放区间
 
 #### Scenario: 仅描述成功
 - **WHEN** 查询完成分析的 `in` 或 `out` 事件

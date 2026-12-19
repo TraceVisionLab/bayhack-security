@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -136,3 +137,31 @@ def test_spacing_is_evaluated_across_contact_and_claim():
     assert compare(observation(), claim, media, 500)["checks"]["time_window"]["verdict"] == NO
     gap = Media(b"", 10000, 3000, (0, 3000, 3250, 4750, 5900, 6150, 6400, 6750, 9500))
     assert compare(observation(), claim, gap, 500)["checks"]["time_window"]["verdict"] == UNKNOWN
+
+
+def _dt(hour, minute, second=0, ms=0):
+    return datetime(2026, 12, 18, hour, minute, second, ms * 1000, tzinfo=timezone.utc)
+
+
+def test_declaration_zero_frames_uses_event_level():
+    claim = Declaration.from_rows(_dt(9, 5), _dt(9, 15), _dt(9, 6), _dt(9, 12), "E3", 4, [])
+    assert (claim.shelf_id, claim.levels, claim.anchors) == ("E3", 4, [])
+
+
+def test_declaration_unknown_level_normalized_and_column_time_wins():
+    row = ("E3", -1, "events/1/original/keyframes/20261218T091000000Z.jpg", _dt(9, 7))
+    claim = Declaration.from_rows(_dt(9, 5), _dt(9, 15), _dt(9, 6), _dt(9, 12), "E3", -1, [row])
+    assert claim.levels is None
+    assert claim.anchors == [120_000]  # captured_at column (09:07), not filename (09:10)
+
+
+def test_declaration_historical_fallback_and_filename_time():
+    row = ("E5", 3, "events/1/original/keyframes/20261218T091000000Z.jpg", None)
+    claim = Declaration.from_rows(_dt(9, 5), _dt(9, 15), _dt(9, 6), _dt(9, 12), None, None, [row])
+    assert (claim.shelf_id, claim.levels, claim.anchors) == ("E5", 3, [300_000])
+
+
+def test_declaration_invalid_frame_time_drops_anchors_only():
+    row = ("E3", 4, "events/1/original/keyframes/20261218T091000000Z.jpg", _dt(9, 20))
+    claim = Declaration.from_rows(_dt(9, 5), _dt(9, 15), _dt(9, 6), _dt(9, 12), "E3", 4, [row])
+    assert (claim.shelf_id, claim.levels, claim.anchors) == ("E3", 4, [])
