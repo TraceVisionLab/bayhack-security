@@ -7,18 +7,18 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
 
-from .admission import admit
-from .errors import ApiError
-from .manifest import ManifestSpec, parse_manifest
-from .media import probe_video, validate_image, validate_safe_basename
-from .storage import (
+from ..core.admission import admit
+from ..core.errors import ApiError
+from ..domain.manifest import ManifestSpec, parse_manifest
+from ..domain.media import probe_video, validate_image, validate_safe_basename
+from ..domain.storage import (
     cleanup_paths,
     finalize_files,
     new_staging_dir,
     remove_staging,
     write_staged,
 )
-from .validation import timestamp_file_stem
+from ..domain.validation import timestamp_file_stem
 
 router = APIRouter(prefix="/api/v1", tags=["edge"], dependencies=[Depends(admit)])
 

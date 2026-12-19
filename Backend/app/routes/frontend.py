@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from .admission import admit
-from .derive import (
+from ..core.admission import admit
+from ..domain.derive import (
     availability,
     cover_url,
     duration_ms,
@@ -15,8 +15,8 @@ from .derive import (
     parse_captured_at,
     recording_media_url,
 )
-from .errors import ApiError
-from .validation import (
+from ..core.errors import ApiError
+from ..domain.validation import (
     extract_query_params,
     format_timestamp,
     parse_action_filter,

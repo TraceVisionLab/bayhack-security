@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from .errors import ApiError
+from ..core.errors import ApiError
 from .media import validate_safe_basename
 from .validation import (
     ACTIONS,

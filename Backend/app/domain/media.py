@@ -8,7 +8,7 @@ import tempfile
 
 from PIL import Image, UnidentifiedImageError
 
-from .errors import ApiError
+from ..core.errors import ApiError
 
 
 def _invalid_media(message: str) -> ApiError:

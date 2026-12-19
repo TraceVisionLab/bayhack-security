@@ -24,6 +24,7 @@ COPY app ./app
 COPY migrations ./migrations
 COPY entrypoint.sh ./entrypoint.sh
 COPY supervisord.conf ./supervisord.conf
+COPY tools ./tools
 COPY tests ./tests
 
 RUN chmod +x entrypoint.sh \

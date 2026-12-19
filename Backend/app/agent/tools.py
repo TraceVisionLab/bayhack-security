@@ -1,0 +1,232 @@
+"""Read-only query tools backing the conversation Agent.
+
+Every function only SELECTs from the four core tables and never returns
+``feature``, ``cover_path``, ``image_path`` or ``file_path`` values; media
+exposure is limited to availability booleans, mirroring the frontend read API.
+``scope`` here is the already-validated filter dict (datetimes for the time
+window); unknown keys are ignored.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from ..domain.derive import availability, parse_captured_at
+from ..domain.validation import format_timestamp
+
+_EVENT_COLUMNS = (
+    "e.id, e.human_id, e.action, e.camera_id, e.started_at, e.ended_at, "
+    "e.recording_id, d.shelf_id, d.levels"
+)
+_EVENT_FROM = (
+    "FROM events e LEFT JOIN LATERAL ("
+    "SELECT shelf_id, levels FROM action_details "
+    "WHERE event_id = e.id ORDER BY id LIMIT 1"
+    ") d ON TRUE"
+)
+
+
+def _fmt(value: datetime | None) -> str | None:
+    return format_timestamp(value) if value is not None else None
+
+
+def _event_item(row) -> dict:
+    return {
+        "id": row[0],
+        "human_id": row[1],
+        "action": row[2],
+        "camera_id": row[3],
+        "started_at": _fmt(row[4]),
+        "ended_at": _fmt(row[5]),
+        "recording_id": row[6],
+        "shelf_id": row[7],
+        "levels": row[8],
+    }
+
+
+def list_events(conn, scope: dict, limit: int = 20) -> list[dict]:
+    """Events matching ``scope``, newest first (max 100 rows)."""
+    limit = max(1, min(int(limit), 100))
+    conditions: list[str] = []
+    params: list = []
+    if scope.get("human_id") is not None:
+        conditions.append("e.human_id = %s")
+        params.append(scope["human_id"])
+    if scope.get("action") is not None:
+        conditions.append("e.action = %s")
+        params.append(scope["action"])
+    if scope.get("camera_id") is not None:
+        conditions.append("e.camera_id = %s")
+        params.append(scope["camera_id"])
+    if scope.get("shelf_id") is not None or scope.get("levels") is not None:
+        clause = "EXISTS (SELECT 1 FROM action_details f WHERE f.event_id = e.id"
+        if scope.get("shelf_id") is not None:
+            clause += " AND f.shelf_id = %s"
+            params.append(scope["shelf_id"])
+        if scope.get("levels") is not None:
+            clause += " AND f.levels = %s"
+            params.append(scope["levels"])
+        conditions.append(clause + ")")
+    if scope.get("time_from") is not None:
+        conditions.append("e.started_at >= %s")
+        params.append(scope["time_from"])
+    if scope.get("time_to") is not None:
+        conditions.append("e.started_at < %s")
+        params.append(scope["time_to"])
+    if scope.get("recording_id") is not None:
+        conditions.append("e.recording_id = %s")
+        params.append(scope["recording_id"])
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {_EVENT_COLUMNS} {_EVENT_FROM}{where} "
+            "ORDER BY e.id DESC LIMIT %s",
+            (*params, limit),
+        )
+        return [_event_item(row) for row in cur.fetchall()]
+
+
+def event_detail(conn, event_id: int) -> dict | None:
+    """One event with its recording row, up to 5 frames and person availability."""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {_EVENT_COLUMNS} {_EVENT_FROM} WHERE e.id = %s",
+            (event_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        event = _event_item(row)
+        cur.execute(
+            "SELECT id, started_at, ended_at FROM recordings WHERE id = %s",
+            (event["recording_id"],),
+        )
+        rec = cur.fetchone()
+        recording = (
+            {"id": rec[0], "started_at": _fmt(rec[1]), "ended_at": _fmt(rec[2])}
+            if rec is not None
+            else None
+        )
+        cur.execute(
+            "SELECT id, shelf_id, levels, image_path FROM action_details "
+            "WHERE event_id = %s ORDER BY id ASC LIMIT 5",
+            (event_id,),
+        )
+        frames = [
+            {
+                "id": frow[0],
+                "shelf_id": frow[1],
+                "levels": frow[2],
+                "frame_index": index,
+                "captured_at": _fmt(parse_captured_at(frow[3])),
+            }
+            for index, frow in enumerate(cur.fetchall(), start=1)
+        ]
+        person = None
+        if event["human_id"] is not None:
+            cur.execute(
+                "SELECT cover_path FROM person_profiles WHERE human_id = %s",
+                (event["human_id"],),
+            )
+            prow = cur.fetchone()
+            person = {
+                "human_id": event["human_id"],
+                "cover_available": availability(prow[0] if prow else None),
+            }
+    return {
+        "event": event,
+        "recording": recording,
+        "action_details": frames,
+        "person": person,
+    }
+
+
+def get_person(conn, human_id: str) -> dict | None:
+    """Person profile (never the feature vector) plus latest-event triple."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT p.id, p.human_id, p.first_seen_at, p.cover_path, "
+            "x.id, x.action, x.started_at "
+            "FROM person_profiles p LEFT JOIN LATERAL ("
+            "SELECT id, action, started_at FROM events "
+            "WHERE human_id = p.human_id ORDER BY id DESC LIMIT 1"
+            ") x ON TRUE WHERE p.human_id = %s",
+            (human_id,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    recent = None
+    if row[4] is not None:
+        recent = {
+            "event_id": row[4],
+            "action": row[5],
+            "started_at": _fmt(row[6]),
+        }
+    return {
+        "id": row[0],
+        "human_id": row[1],
+        "first_seen_at": _fmt(row[2]),
+        "cover_available": availability(row[3]),
+        "recent_event": recent,
+    }
+
+
+def build_citation(conn, event_id: int, action_detail_id: int | None) -> dict | None:
+    """Canonical citation rebuilt from core-table rows, or None if ids don't resolve.
+
+    With ``action_detail_id`` the frame-level fields come from that exact
+    ``action_details`` row (which must belong to the event); without it the
+    event-level fields come from the event and its first action detail.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, human_id, action, started_at, recording_id "
+            "FROM events WHERE id = %s",
+            (event_id,),
+        )
+        ev = cur.fetchone()
+        if ev is None:
+            return None
+        shelf_id = None
+        levels = None
+        frame_index = None
+        captured_at = None
+        if action_detail_id is not None:
+            cur.execute(
+                "SELECT id, shelf_id, levels, image_path FROM action_details "
+                "WHERE id = %s AND event_id = %s",
+                (action_detail_id, event_id),
+            )
+            det = cur.fetchone()
+            if det is None:
+                return None
+            shelf_id, levels = det[1], det[2]
+            captured_at = _fmt(parse_captured_at(det[3]))
+            cur.execute(
+                "SELECT COUNT(*) FROM action_details "
+                "WHERE event_id = %s AND id < %s",
+                (event_id, action_detail_id),
+            )
+            frame_index = cur.fetchone()[0] + 1
+        else:
+            cur.execute(
+                "SELECT shelf_id, levels FROM action_details "
+                "WHERE event_id = %s ORDER BY id LIMIT 1",
+                (event_id,),
+            )
+            det = cur.fetchone()
+            if det is not None:
+                shelf_id, levels = det[0], det[1]
+    return {
+        "event_id": ev[0],
+        "recording_id": ev[4],
+        "action_detail_id": action_detail_id,
+        "human_id": ev[1],
+        "action": ev[2],
+        "started_at": _fmt(ev[3]),
+        "shelf_id": shelf_id,
+        "levels": levels,
+        "frame_index": frame_index,
+        "captured_at": captured_at,
+    }

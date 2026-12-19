@@ -8,9 +8,9 @@ import psycopg
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from .admission import admit
-from .errors import ApiError
-from .validation import (
+from ..core.admission import admit
+from ..core.errors import ApiError
+from ..domain.validation import (
     forbid_unknown_fields,
     format_timestamp,
     parse_timestamp,

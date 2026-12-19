@@ -3,8 +3,8 @@ import io
 import pytest
 from PIL import Image
 
-from app.errors import ApiError
-from app.media import validate_image, validate_safe_basename
+from app.core.errors import ApiError
+from app.domain.media import validate_image, validate_safe_basename
 
 
 def _image_bytes(fmt: str) -> bytes:

@@ -5,10 +5,10 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response, StreamingResponse
 
-from .admission import admit
-from .derive import content_type_for_key, parse_range
-from .errors import ApiError
-from .validation import parse_positive_id, validate_id_text
+from ..core.admission import admit
+from ..domain.derive import content_type_for_key, parse_range
+from ..core.errors import ApiError
+from ..domain.validation import parse_positive_id, validate_id_text
 
 router = APIRouter(
     prefix="/api/v1", tags=["media-delivery"], dependencies=[Depends(admit)]

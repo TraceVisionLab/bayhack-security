@@ -14,7 +14,7 @@ import psycopg
 import pytest
 
 from app.main import app
-from app.validation import feature_to_pgvector, timestamp_file_stem
+from app.domain.validation import feature_to_pgvector, timestamp_file_stem
 
 
 def _suffix() -> str:

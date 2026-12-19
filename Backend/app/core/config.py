@@ -23,6 +23,15 @@ class Settings:
     max_cover_bytes: int = 5 * 1024 * 1024
     max_manifest_bytes: int = 2 * 1024 * 1024
     max_media_total_bytes: int = 64 * 1024 * 1024
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = "https://api.deepseek.com/anthropic"
+    agent_provider: str = "deepseek-official"
+    agent_model: str = "deepseek-flash"
+    agent_profile: str = "sdk"
+    agent_data_root: str = "/data/agent"
+    agent_turn_timeout_seconds: int = 180
+    agent_max_history_messages: int = 50
+    agent_max_history_chars: int = 60000
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -45,6 +54,21 @@ class Settings:
             max_manifest_bytes=_int_env("MAX_MANIFEST_BYTES", 2 * 1024 * 1024),
             max_media_total_bytes=_int_env(
                 "MAX_MEDIA_TOTAL_BYTES", 64 * 1024 * 1024
+            ),
+            deepseek_api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
+            deepseek_base_url=os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com/anthropic"),
+            agent_provider=os.environ.get("AGENT_PROVIDER", "deepseek-official"),
+            agent_model=os.environ.get("AGENT_MODEL", "deepseek-flash"),
+            agent_profile=os.environ.get("AGENT_PROFILE", "sdk"),
+            agent_data_root=os.environ.get("AGENT_DATA_ROOT", "/data/agent"),
+            agent_turn_timeout_seconds=_int_env(
+                "AGENT_TURN_TIMEOUT_SECONDS", 180
+            ),
+            agent_max_history_messages=_int_env(
+                "AGENT_MAX_HISTORY_MESSAGES", 50
+            ),
+            agent_max_history_chars=_int_env(
+                "AGENT_MAX_HISTORY_CHARS", 60000
             ),
         )
 

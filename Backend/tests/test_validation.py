@@ -2,8 +2,8 @@ import math
 
 import pytest
 
-from app.errors import ApiError
-from app.validation import (
+from app.core.errors import ApiError
+from app.domain.validation import (
     extract_query_params,
     parse_action_filter,
     parse_ascii_int,

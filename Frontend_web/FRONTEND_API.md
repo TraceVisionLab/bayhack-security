@@ -1,6 +1,6 @@
 # 前端接口文档（Agent 对话 + 视频 + 3D 孪生）
 > 依据：`Backend/docs/DATABASE_DESIGN.md`（4 张表，唯一权威）、`API_DESIGN.md` 与 `openapi.yaml`（已有 3 个边缘接口）。
-> 本文档只新增前端只读面；已有边缘接口路径、字段与语义不变，前端不调用它们。持久化字段只能来自 `person_profiles`、`events`、`action_details`、`recordings`，不新增表、不新增列。
+> 本文档只新增前端只读面；已有边缘接口路径、字段与语义不变，前端不调用它们。持久化字段只能来自 `person_profiles`、`events`、`action_details`、`recordings`，不新增表、不新增列（例外：`agent_sessions`/`agent_messages` 由迁移 004 新增，仅存对话消息与引用，不改变四张核心表字段口径，见 5.1.1）。
 
 ## 1. 总览
 ### 1.1 Base URL 与通用约定
@@ -201,14 +201,27 @@
 
 ## 5. Agent 对话接口
 ### 5.1 无状态流式对话 `POST /agent/chat`
-没有会话与消息持久化表：**前端持有全部历史、每次全量传入**，服务端不保存会话、不提供历史列表，刷新后由前端自行恢复或丢弃。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，口径同 3.1；出现其他字段 422）。响应 `text/event-stream`，四类 SSE 事件（每条 `data` 为一行 JSON）：
+本无状态入口不读写任何会话表：**前端持有全部历史、每次全量传入**，刷新后由前端自行恢复或丢弃。需要服务端持久化的会话见 5.1.1（双入口并存，历史真源以所选入口为准）。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，口径同 3.1；出现其他字段 422）。响应 `text/event-stream`，四类 SSE 事件（每条 `data` 为一行 JSON）：
 | 事件名 | `data` 结构 | 说明 |
 | --- | --- | --- |
 | `delta` | `{"text":"增量文本"}` | 逐段追加到当前回答气泡 |
 | `citation` | `{"citation":{…}}` | 一条结构化引用（结构见 5.3），可与文本交错到达，据此渲染证据卡 |
 | `done` | `{"finish_reason":"stop","citation_count":2}` | 正常结束，收尾并显示引用数 |
 | `error` | `{"code","message","request_id"}` | 生成失败，结构同第 1 节错误体（如 503 `dependency_unavailable`） |
-停止：前端直接中断连接（`AbortController.abort()` 或取消读取流），服务端检测断开即停，本轮不持久化，已收文本标注「已停止」，不另设停止接口。超时：请求发出 30 秒无任何事件提示「助手响应超时，请重试」并中断；已出文本后 30 秒无增量提示「生成中断」并保留已收内容。收到 `error` 显示 `message` 并提供用同一份 `messages` 重试，不把错误文本当结论。
+停止：前端直接中断连接（`AbortController.abort()` 或取消读取流），服务端检测断开即停；无状态入口本轮不持久化，已收文本标注「已停止」；有状态入口保存已收部分文本（见 5.1.1），不另设停止接口。超时：请求发出 30 秒无任何事件提示「助手响应超时，请重试」并中断；已出文本后 30 秒无增量提示「生成中断」并保留已收内容。收到 `error` 显示 `message` 并提供用同一份 `messages` 重试，不把错误文本当结论。
+### 5.1.1 有状态会话接口（服务端持久化，`add-agent-conversation`）
+与 5.1 并存；会话与消息存 `agent_sessions`/`agent_messages`（迁移 004），MVP 单用户、无鉴权。列表按 `id` 倒序游标分页（口径同 1.2）；历史按 `id` 升序、用 `after_id` 续拉（本端点例外）。
+
+| 方法+路径 | 说明 |
+| --- | --- |
+| `POST /agent/sessions` | 建会话，请求 `{"title":string?}`（缺省 `null`；首轮后缺省标题取首条用户消息前 50 字），201 返回 `{"id","title","created_at","updated_at"}` |
+| `GET /agent/sessions?cursor&limit` | 会话列表（默认 20、上限 100）：`{"items":[...],"next_cursor"}` |
+| `GET /agent/sessions/{id}` | 会话详情；不存在 404 `not_found` |
+| `GET /agent/sessions/{id}/messages?after_id&limit` | 历史（默认 100、上限 100）：`items` 为 `{"id","role","content","citations","created_at"}` |
+| `POST /agent/sessions/{id}/chat` | 提交一轮：`{"message":必填非空字符串,"scope"?}`（口径同 5.1）；SSE 同四类事件，`done` 额外含 `session_id` 与助手消息 `message_id` |
+
+注意：同一会话同时只允许一轮进行中，冲突 409 `session_busy`（不入队）；断开即停，已收部分文本落库为助手消息（`citations` 为 `[]`）；运行时不可用时建流前返回 503 `dependency_unavailable`，会话读写不受影响。
+
 ### 5.2 Agent 内部只读工具清单（服务端内部实现，非对外接口）
 | 工具 | 入参 | 出参（对应表字段） |
 | --- | --- | --- |
@@ -305,7 +318,7 @@ export const CAMERA_LAYOUT: Record<string, { position: [number, number, number];
 | --- | --- |
 | 告警推送、等级、未读标记、离线汇总 | 「消息」页改用最近事件列表（动作+时间+货架层），标题「最近事件」，不显示等级与未读数 |
 | 人工核查保存、确认/排除结论、审核记录列表与搜索 | 事件详情只读展示事件与关键帧；核查区隐藏，或置灰并注明「本期不支持保存」，备注不发请求 |
-| 会话持久化、历史会话列表、计划确认步骤 | 历史只存前端内存/本地存储；去掉历史入口与计划卡，提问后直接流式作答 |
+| 计划确认步骤 | 会话持久化与历史会话列表已由 5.1.1 提供（服务端为真源）；计划卡仍不支持，提问后直接流式作答 |
 | 设备在线/离线、信号、固件、存储容量、分组 | 只列编号（事件去重）与最近事件时间，不显示任何状态徽标 |
 | 云台、语音对讲、抓拍指令、直播预览 | 只保留录像回放与事件列表，预览用最新录像代替，控制按钮不渲染 |
 | 丢失追踪责任结论、多模态复核结论、连续轨迹定位 | 单号查询与候选收敛已由 `parcels` 接口提供（候选仅表示锚点货架/层数与时间窗内有过交互，不证明取走包裹）；无多模态复核 Tier A 优先、无责任人/偷取结论、无概率分数 |

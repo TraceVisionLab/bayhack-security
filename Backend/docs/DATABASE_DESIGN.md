@@ -181,7 +181,7 @@ erDiagram
 | 媒体先校验后落盘 | 图片真实解码、视频可探测校验通过后才写存储键；失败整包回滚并清理暂存文件 |
 | 路径生成 | 存储键全部由服务端生成，客户端只上传字节和文件名；文件名只接受安全 basename（不含 `/`、`\`、`..`、控制字符，≤255 字符） |
 | 只追加 | 四张表均无 UPDATE/DELETE 业务路径，已发布事实不可覆盖（代码内仅在文件落盘失败时按整包补偿删除刚写入的行，见 `app/routes_events.py`、`app/routes_profiles.py`） |
-| 前端读面只读 | 本版新增的前端接口与 Agent 内部工具均为只读查询，不写任何核心表；Agent 对话本身不落库（历史由前端持有、每次全量传入） |
+| 前端读面只读 | 本版新增的前端接口与 Agent 内部工具均为只读查询，不写任何核心表；Agent 对话：无状态入口不落库（历史由前端全量传入），有状态入口将对话消息写入 `agent_messages`（迁移 004），同样不写核心表 |
 | 包裹扫码上报 | `POST /parcels/scan-records` 在单个事务内可新建 `parcels` 行并写 1 行 `parcel_records`，只写包裹两表，核心四表不得写入；`client_record_id` 重放同载荷返回原结果、不新增行，异载荷 409 |
 | 丢失收敛只读 | `POST /parcels/lost-search` 纯查询：读包裹两表定锚点/窗口，读 `events`+`action_details` 收敛候选；执行前后任何业务表行数不变 |
 
@@ -211,7 +211,7 @@ erDiagram
 | `GET /recordings/{recording_id}/media` | `recordings.file_path` 定位私有文件，Range 转发 | `file_path` 为空或文件不在存储中 → 404 `media_missing`；行不存在 → 404 `not_found`，两者须区分 |
 | `GET /events/{event_id}/action-details/{action_detail_id}/media` | 先校验 `action_details.event_id` 与路径参数一致，再读 `image_path` | 不属于该事件 → 404 `not_found`；行在但无文件 → `media_missing` |
 | `GET /person-profiles/{human_id}/cover/media` | `person_profiles.cover_path` | 人物不存在 → `not_found`；无封面/文件缺失 → `media_missing` |
-| `POST /agent/chat` | 内部只读工具查 `events`/`recordings`/`action_details`/`person_profiles`（不含 `feature`） | 无会话表：前端持历史全量传入，服务端不保存；引用只能引用本轮工具实际查到的行（纪律在应用层，见 `FRONTEND_API.md` 5.3） |
+| `POST /agent/chat` | 内部只读工具查 `events`/`recordings`/`action_details`/`person_profiles`（不含 `feature`） | 无状态入口：前端持历史全量传入，服务端不保存；有状态入口与会话接口见 `FRONTEND_API.md` 5.1.1；引用只能引用本轮工具实际查到的行（纪律在应用层，见 `FRONTEND_API.md` 5.3） |
 | `GET /twin/snapshot` | `person_profiles` 全量 + 每人最近 `in`/`out` 派生在场；最近 20 条 interaction；`camera_id` 去重及每编号最近事件 | 在场只是派生标签：最近 `in`→`present`、`out`→`absent`、无 `in`/`out`→`unknown`；无 out 不等于仍在场，文案口径见 `FRONTEND_API.md` 6.1 |
 | `GET /twin/events` | `events` 按 `id > after_id` 升序增量 | `after_id` 缺省 0；前端可见时每 5 秒轮询，隐藏暂停。坐标与入场点是前端静态配置（`FRONTEND_API.md` 6.3），库里只有 `shelf_id`/`levels`/`camera_id` 文本标识 |
 | `POST /parcels/scan-records` | 快递员扫码上报：入库登记单号/取件码/货架/层号（自动建档），出库只报单号；`client_record_id` 幂等 | 写 `parcels`（首次）+`parcel_records`；核心四表不写。见 6.5 |
@@ -311,13 +311,13 @@ LIMIT :limit;
 | 多模态复核（`edge_interaction_reviews`） | 暂停 |
 | 包裹单号与丢失收敛 | 已由迁移 `003` 的 `parcels`/`parcel_records` 实现单号查询与只读收敛（第 3.5–3.6、6.5 节）；候选仅表示窗口内目标货架/层数有过交互的已知人物，不作取件/责任归因，无多模态复核 Tier A 分层。无包裹—事件归属绑定字段，边缘单号扫码绑定事件另行立项 |
 
-## 8. 可选辅助表设计（本期不建表）
+## 8. 辅助表设计（Agent 会话两表已由 004 落地，其余仍延期）
 
-> 本节是已确认「允许另设辅助新表」口径下的设计预案：三组表与现有 4 表字段完全脱钩，**本期不写迁移、不被任何现有/前端接口调用**，启用前需逐项评审并从迁移 `004` 起落库（包裹两表已由 `003` 落地，见第 3.5–3.6 节，不在本节范围）。设计原则有三：
+> 本节是已确认「允许另设辅助新表」口径下的设计预案：三组表与现有 4 表字段完全脱钩，Agent 会话两表已由迁移 `004` 落地并被对话接口调用（`add-agent-conversation`）；`cameras`/`shelves` 仍为预案、不写迁移、不被任何接口调用，逐项评审后从后续迁移起落库（包裹两表已由 `003` 落地，见第 3.5–3.6 节，不在本节范围）。设计原则有三：
 >
 > 1. **不给现有列加外键**：`events.camera_id`、`action_details.shelf_id` 仍是纯文本，启用辅助表后也只在应用层可选校验，绝不回头给核心表加约束（避免影响现有字段口径与已上线数据）。
 > 2. **自然键即现有文本编号**（`camera_id` / `shelf_id` 本身作主键），禁止再生成一列自增 `id` 与之双写另一套标识。
-> 3. Agent 会话表启用必须先改接口契约：现 `POST /agent/chat` 无 `session_id` 入参、历史由前端持有（`FRONTEND_API.md` 5.1），只建表不用等于死表。
+> 3. Agent 会话表已启用（迁移 004）：接口契约见 `FRONTEND_API.md` 5.1.1，采用独立有状态端点而非给无状态接口加 `session_id`，双入口并存。
 
 ### 8.1 `cameras` 摄像头登记表（可选）
 
@@ -343,7 +343,7 @@ LIMIT :limit;
 
 孪生场景里每个 `shelf_id/levels` 的三维坐标与每层 Y 值是前端静态映射配置（`FRONTEND_API.md` 6.3，数值以现场量测为准），后端不返回坐标；此表不存坐标，避免前后端双份真源。
 
-### 8.3 `agent_sessions` / `agent_messages` Agent 会话表（可选，先改契约再建表）
+### 8.3 `agent_sessions` / `agent_messages` Agent 会话表（已由迁移 `004_agent_sessions.sql` 落地，`add-agent-conversation`）
 
 | 表 | 字段 | 类型 | 空 | 约束与说明 |
 | --- | --- | --- | --- | --- |
@@ -358,7 +358,7 @@ LIMIT :limit;
 | `agent_messages` | `citations` | JSONB | 否 | 默认 `'[]'::jsonb`，检查 `jsonb_typeof(citations) = 'array'`；元素结构即 `FRONTEND_API.md` 5.3 的 citation 对象，引用行本体不复制进库、凭 `event_id` 等键回查核心表 |
 | `agent_messages` | `created_at` | TIMESTAMPTZ | 否 | 默认 `now()` |
 
-启用条件（三者缺一不可）：`POST /agent/chat` 契约新增可选 `session_id`（缺省即现状无状态模式）、历史拉取接口另行定义、前段历史真源从「前端内存」改为「服务端会话」时同步改 `FRONTEND_API.md` 5.1 与 7.2 的降级表述。在此之前本组表不建。
+启用状态（`add-agent-conversation`）：条件已满足并落地——历史拉取与有状态对话接口见 `FRONTEND_API.md` 5.1.1（`POST /agent/sessions`、`GET /agent/sessions/{id}/messages`、`POST /agent/sessions/{id}/chat` 等）；采用独立有状态端点而非给无状态接口加 `session_id`，`POST /agent/chat` 保持原契约、不落库（双入口并存）；`FRONTEND_API.md` 5.1/7.2 的真源表述已同步修订。
 
 ## 9. 迁移顺序
 
@@ -367,7 +367,7 @@ LIMIT :limit;
 | 1 | `001_init.sql`（已落地） | 建 `person_profiles`、`recordings`、`events`、`action_details` 四表及初版索引（建表序为满足外键：人物、录像、事件、动作详情），并启用 `vector` 扩展 |
 | 2 | `002_frontend_read_indexes.sql`（本版新增） | 只新增第 4.2 节 5 个前端读路径索引：`CREATE INDEX IF NOT EXISTS`，不改任何字段/约束，不删旧索引 |
 | 3 | `003_parcels.sql`（本版新增） | 新建 `parcels`、`parcel_records` 两张包裹表及流水索引（建表序为满足外键：本体、流水）；不改核心四表任何字段/约束 |
-| 4 | `004_*`（未来，本期不做） | 第 8 节辅助表（`cameras`、`shelves`、`agent_sessions`、`agent_messages`），仅在逐项评审通过、接口契约同步修改后才允许出现 |
+| 4 | `004_agent_sessions.sql`（已落地） | 新建 `agent_sessions`、`agent_messages` 两表及 `(session_id,id)` 索引（建表序：会话、消息；外键仅存在于两者之间）；不改核心四表任何字段/约束。`cameras`、`shelves` 仍延期（第 8.1/8.2 节） |
 
 ## 10. 待确认项
 
@@ -381,4 +381,4 @@ LIMIT :limit;
 | F-02 | 关键帧时间戳段是否恒为 `YYYYMMDDTHHmmssfffZ`（`FRONTEND_API.md` Q-02） | 已定：由入库存储键模板恒定生成（毫秒截断 3 位），反解析失败为 `null` |
 | F-03 | `shelf_id`/`camera_id` 完整清单与场景坐标来源（`FRONTEND_API.md` Q-03） | 已知：后端只有事件里出现过的文本编号；坐标归前端静态配置。第 8 节登记表为可选预案，本期不建 |
 | F-04 | 首页「今日」口径（`FRONTEND_API.md` Q-04） | 已知：前端换算本地日界线为 UTC 窗口传参，服务端不做时区换算；不传用 UTC 当日 |
-| F-05 | 第 8 节辅助表何时启用 | 未定：`cameras`/`shelves`/Agent 会话逐项评审后从迁移 `004` 起；包裹两表已由 `003` 落地（第 3.5–3.6 节）；Agent 会话表额外要求先改 `POST /agent/chat` 契约 |
+| F-05 | 第 8 节辅助表何时启用 | 部分已定：Agent 会话两表已由迁移 `004` 落地（`add-agent-conversation`，有状态接口见 `FRONTEND_API.md` 5.1.1）；`cameras`/`shelves` 仍未定，逐项评审后再从后续迁移起 |

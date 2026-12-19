@@ -5,7 +5,7 @@ import re
 import struct
 from datetime import datetime, timezone
 
-from .errors import ApiError
+from ..core.errors import ApiError
 
 FEATURE_DIMENSIONS = 512
 ACTIONS = ("in", "out", "interaction")

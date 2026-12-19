@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from .errors import ApiError
+from ..core.errors import ApiError
 
 _CAPTURED_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$")
 _RANGE_RE = re.compile(r"^bytes=([0-9]+)-([0-9]*)$")

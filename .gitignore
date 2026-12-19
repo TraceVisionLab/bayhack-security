@@ -1,3 +1,8 @@
 .DS_Store
 Thumbs.db
 
+
+# Local secrets (copy Backend/.env.example to Backend/.env)
+.env
+.env.*
+!.env.example

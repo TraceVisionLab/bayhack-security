@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.derive import (
+from app.domain.derive import (
     availability,
     content_type_for_key,
     cover_url,
@@ -13,7 +13,7 @@ from app.derive import (
     parse_range,
     recording_media_url,
 )
-from app.errors import ApiError
+from app.core.errors import ApiError
 
 
 def _dt(hour=9, minute=5, second=0, ms=0):

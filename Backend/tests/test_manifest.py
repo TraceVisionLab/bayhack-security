@@ -2,8 +2,8 @@ import copy
 
 import pytest
 
-from app.errors import ApiError
-from app.manifest import parse_manifest
+from app.core.errors import ApiError
+from app.domain.manifest import parse_manifest
 
 
 def _base_interaction():
