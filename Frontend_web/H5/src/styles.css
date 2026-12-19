@@ -680,7 +680,7 @@ body { color: var(--ink); }
 .tabular { font-variant-numeric: tabular-nums; }
 
 /* brand wordmark */
-.brand-wordmark { display: inline-flex; align-items: center; gap: 10px; text-align: left; padding: 2px; border-radius: 12px; }
+.brand-wordmark { display: inline-flex; align-items: center; gap: 10px; text-align: left; padding: 2px; border-radius: 12px; flex: 0 0 auto; min-width: 0; line-height: 0; }
 .brand-wordmark__text { display: flex; flex-direction: column; line-height: 1.08; }
 .brand-wordmark__text strong { font-size: 19px; font-weight: 750; letter-spacing: -0.01em; position: relative; }
 .brand-wordmark__text--light strong { color: #ffffff; }
@@ -713,8 +713,8 @@ body { color: var(--ink); }
   content: ""; position: absolute; inset: auto -60px -70px auto; width: 240px; height: 240px; border-radius: 50%;
   border: 1.5px solid rgba(150,200,255,0.22); pointer-events: none;
 }
-.brand-hero__row { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1; }
-.brand-hero__actions { margin-left: auto; display: flex; gap: 8px; }
+.brand-hero__row { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1; min-width: 0; }
+.brand-hero__actions { margin-left: auto; display: flex; gap: 8px; flex: none; }
 .icon-btn.glass-btn--dark {
   background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22); color: #eaf3ff;
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
@@ -783,9 +783,10 @@ body { color: var(--ink); }
 }
 
 /* === transparent lockup (knocked-out PNG, sits directly on light surfaces) === */
-.brand-wordmark__img { height: 40px; width: auto; display: block; }
-.brand-mark-img { display: inline-grid; place-items: center; flex: none; }
+.brand-wordmark__img { width: min(200px, 50vw); height: auto; max-width: 100%; display: block; }
+.brand-mark-img { display: inline-grid; place-items: center; flex: none; padding: 3px; }
 .brand-mark-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
 @media (max-width: 360px) {
-  .brand-wordmark__img { height: 34px; }
+  .brand-hero__top { padding-left: 12px; padding-right: 12px; }
+  .brand-wordmark__img { width: min(168px, 48vw); }
 }
