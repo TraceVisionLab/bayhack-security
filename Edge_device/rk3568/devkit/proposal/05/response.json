@@ -1,0 +1,12 @@
+{
+  "recording_id": 12,
+  "event_id": 22,
+  "action": "interaction",
+  "action_detail_ids": [
+    31,
+    32,
+    33,
+    34,
+    35
+  ]
+}

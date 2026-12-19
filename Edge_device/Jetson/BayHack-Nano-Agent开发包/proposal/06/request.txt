@@ -1,0 +1,1 @@
+curl -i "$BASE_URL/api/v1/person-profiles/exists" -H 'Content-Type: application/json' --data-binary @body.json

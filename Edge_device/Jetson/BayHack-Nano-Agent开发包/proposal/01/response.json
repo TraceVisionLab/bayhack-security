@@ -1,0 +1,7 @@
+{
+  "exists": false,
+  "human_id": null,
+  "similarity": null,
+  "metric": "cosine",
+  "decision": "no_match"
+}

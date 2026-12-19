@@ -1,0 +1,9 @@
+请使用附件 BayHack-Nano-Agent开发包.zip。
+
+你负责 BayHack 的 Jetson Nano 门口 A。请解压到独立目录，先读 START_HERE.md 和 01 任务书，执行 python3 tools/visit.py。在当前板上完成编码、运行和测试，保留设备原环境及已有项目改动。
+
+先复核 USB 机位和取流参数，在本板将 pose/ 和 reid/ 的两个 ONNX 分别构建为 TensorRT 引擎。跑模型自检，再参考 reference/partrace 中的 direction.py、keyframes.py、encoder.py 实现跟踪、方向判定、裁剪和查人。用实际进、出各一次校准，未校准时禁用自动建档。
+
+同一人 3–5 次独立采样各提取 512 维特征。只有确认进门且查询成功返回 no_match 时才申请建档，后端发号。出门只查。身份不明仍上报有效事件，带原片和标注片。断网入队，回执不明先对账。
+
+先按 openapi-edge-proposal.yaml 与 proposal/01、02、03、06、07 完成模拟联调。后端确认支持新版后再用测试地址联调。提交可运行代码、配置、启动和停止命令、模型核验、正常进出与异常回放结果、帧率和资源占用。依赖受阻时继续其他模块并列出需要现场配合的事项。

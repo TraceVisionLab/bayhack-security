@@ -1,0 +1,617 @@
+openapi: 3.1.0
+info:
+  title: BayHack Security Backend API
+  version: 2026-12-19-multitemplate-proposal
+  description: 供独立联调环境开发。沿用三个路径，载荷与 BayHack 后端 v0.4.0 不兼容。门口和货架均由后端比对，阈值由后端配置。
+servers:
+- url: /api/v1
+tags:
+- name: person-profiles
+  description: 人物建档与存在性判断
+- name: edge
+  description: 边缘事件上报
+paths:
+  /person-profiles:
+    post:
+      tags:
+      - person-profiles
+      operationId: createPersonProfile
+      summary: 人物建档
+      description: 仅进门明确未命中可申请。profile 复用查询时的特征、机位、动作和时间，加 first_seen_at，不传 human_id。服务端复查后生成编号。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - profile
+              properties:
+                profile:
+                  $ref: '#/components/schemas/PersonProfileCreate'
+                cover:
+                  type: string
+                  format: binary
+                  description: 代表截图，PNG 或 JPEG，可选
+              additionalProperties: false
+            encoding:
+              profile:
+                contentType: application/json
+              cover:
+                contentType: image/png, image/jpeg
+      responses:
+        '201':
+          description: 已建档
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonProfileCreateResult'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: 建议支持，未确认后端已启用前禁止盲重传
+        schema:
+          type: string
+          minLength: 1
+  /person-profiles/exists:
+    post:
+      tags:
+      - person-profiles
+      operationId: checkPersonProfileExists
+      summary: 判断是否存在相似人物档案
+      description: 单个目标，按源时间传 3–5 个独立特征。门口按模板评分、领先幅度和支持帧数判断。货架提交有序观测，同帧竞争轨迹放 peers，后端执行互斥分配和会话判定。仅 in + no_match 可申请建档。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PersonExistenceCheckRequest'
+      responses:
+        '200':
+          description: 已完成判断
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonExistenceCheckResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /edge/recordings:
+    post:
+      tags:
+      - edge
+      operationId: uploadEdgeRecording
+      summary: 上报一段录像、一个事件与动作详情
+      description: 每个事件最多 5 个关键帧，每帧只记一条 images 明细。original_files 和 annotated_files 各传一段视频及对应图片。两组同名，组内不重名。服务端逐组按 videos/ 和 keyframes/
+        分存。请求只传 basename。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - manifest
+              - original_files
+              - annotated_files
+              properties:
+                manifest:
+                  $ref: '#/components/schemas/EdgeManifest'
+                original_files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  minItems: 1
+                  maxItems: 6
+                  description: 1 个视频保存至 original/videos/，最多 5 个关键帧保存至 original/keyframes/。maxItems=6 含视频。
+                annotated_files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  minItems: 1
+                  maxItems: 6
+                  description: 1 个视频保存至 annotated/videos/，最多 5 个关键帧保存至 annotated/keyframes/。maxItems=6 含视频。
+              additionalProperties: false
+            encoding:
+              manifest:
+                contentType: application/json
+      responses:
+        '201':
+          description: 已发布，录像与事件成对写入
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgeUploadResult'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: 建议支持，未确认后端已启用前禁止盲重传
+        schema:
+          type: string
+          minLength: 1
+components:
+  responses:
+    Conflict:
+      description: 同幂等键异内容，或建档复查发现冲突。后者重新查询，不得盲目重建。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: 超过体积限额
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMediaType:
+      description: 媒体格式不在允许列表
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: 校验失败
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: 依赖故障，不得伪装为判断结果
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Timestamp:
+      type: string
+      format: date-time
+      pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$
+      description: ISO 8601 UTC，必须以 Z 结尾，小数秒最多 3 位
+      example: '2026-12-18T09:10:00.000Z'
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - request_id
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: 稳定机器码，调用方只依赖它
+          example: validation_error
+        message:
+          type: string
+          description: 给人看的说明，可改措辞
+        request_id:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - reason
+            properties:
+              field:
+                type: string
+              reason:
+                type: string
+    PersonProfileCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        camera_id: &id001
+          type: string
+          minLength: 1
+          maxLength: 100
+        action:
+          const: in
+        started_at: &id002
+          $ref: '#/components/schemas/Timestamp'
+        ended_at: &id003
+          $ref: '#/components/schemas/Timestamp'
+        captured_at: &id004
+          $ref: '#/components/schemas/ObservationTimes'
+        features: &id005
+          $ref: '#/components/schemas/FeatureRows'
+        first_seen_at:
+          $ref: '#/components/schemas/Timestamp'
+      required:
+      - camera_id
+      - action
+      - started_at
+      - ended_at
+      - captured_at
+      - features
+      - first_seen_at
+    PersonProfileCreateResult:
+      type: object
+      required:
+      - id
+      - human_id
+      - first_seen_at
+      - cover_available
+      properties:
+        id:
+          type: integer
+          format: int64
+        human_id:
+          type: string
+        first_seen_at:
+          $ref: '#/components/schemas/Timestamp'
+        cover_available:
+          type: boolean
+    PersonExistenceCheckRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        camera_id: *id001
+        action:
+          enum:
+          - in
+          - out
+          - interaction
+        started_at: *id002
+        ended_at: *id003
+        captured_at: *id004
+        features: *id005
+        peers:
+          type: array
+          minItems: 0
+          maxItems: 7
+          items:
+            type: array
+            minItems: 3
+            maxItems: 5
+            items:
+              anyOf:
+              - $ref: '#/components/schemas/Feature'
+              - type: 'null'
+            description: 一名竞争者与目标同一批时刻的特征，每行对应一个时刻。缺测为 null。
+      required:
+      - camera_id
+      - action
+      - started_at
+      - ended_at
+      - captured_at
+      - features
+      allOf:
+      - if:
+          properties:
+            action:
+              const: interaction
+        then:
+          required:
+          - peers
+        else:
+          not:
+            required:
+            - peers
+    PersonExistenceCheckResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        exists:
+          type: boolean
+        human_id:
+          type:
+          - string
+          - 'null'
+        similarity:
+          type:
+          - number
+          - 'null'
+          minimum: -1
+          maximum: 1
+          description: 门口最佳档案中位分，货架命中时取已绑定观测分数中位数，货架未命中及空库为空。
+        metric:
+          const: cosine
+        decision:
+          enum:
+          - matched
+          - no_match
+          - ambiguous
+          - insufficient_support
+      required:
+      - exists
+      - human_id
+      - similarity
+      - metric
+      - decision
+      if:
+        properties:
+          exists:
+            const: true
+      then:
+        properties:
+          human_id:
+            type: string
+            minLength: 1
+          similarity:
+            type: number
+          decision:
+            const: matched
+      else:
+        properties:
+          human_id:
+            type: 'null'
+          decision:
+            enum:
+            - no_match
+            - ambiguous
+            - insufficient_support
+    EdgeRecordingManifest:
+      type: object
+      required:
+      - started_at
+      - ended_at
+      - file_name
+      additionalProperties: false
+      properties:
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+        ended_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: 必须晚于 started_at
+        file_name:
+          type: string
+          maxLength: 255
+          pattern: ^\d{8}T\d{9}Z_\d{8}T\d{9}Z\.mp4$
+    EdgeEventManifest:
+      type: object
+      required:
+      - human_id
+      - action
+      - camera_id
+      - started_at
+      - ended_at
+      additionalProperties: false
+      properties:
+        human_id:
+          type:
+          - string
+          - 'null'
+          maxLength: 100
+          description: 键必须出现，未识别到人物传 null；非空时必须已建档
+        action:
+          type: string
+          enum:
+          - in
+          - out
+          - interaction
+        camera_id:
+          type: string
+          minLength: 1
+          maxLength: 100
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+        ended_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: 不得早于 started_at，且在录像窗口内
+    EdgeActionImageManifest:
+      type: object
+      required:
+      - file_name
+      - captured_at
+      additionalProperties: false
+      properties:
+        file_name:
+          type: string
+          maxLength: 255
+          pattern: ^\d{8}T\d{9}Z\.(jpg|png)$
+        captured_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: 该帧的绝对时间，须在录像窗口内且严格递增
+    EdgeActionDetailManifest:
+      type: object
+      required:
+      - shelf_id
+      - levels
+      - images
+      - review_reasons
+      additionalProperties: false
+      properties:
+        shelf_id:
+          type:
+          - string
+          - 'null'
+          minLength: 1
+          maxLength: 100
+        levels:
+          type: integer
+          enum:
+          - -1
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          - 11
+          - 12
+          - 13
+          - 14
+          - 15
+          - 16
+          - 17
+          - 18
+          - 19
+          - 20
+          description: -1 表示未知层。层数自下而上。
+        images:
+          type: array
+          minItems: 0
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/EdgeActionImageManifest'
+          description: 按 captured_at 递增，同一项关联两组同名图，缺帧需标记。
+        review_reasons:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - level_unknown
+            - shelf_unknown
+            - interaction_uncertain
+            - insufficient_frames
+      allOf:
+      - if:
+          properties:
+            levels:
+              const: -1
+          required:
+          - levels
+        then:
+          properties:
+            review_reasons:
+              contains:
+                const: level_unknown
+      - if:
+          properties:
+            images:
+              maxItems: 4
+          required:
+          - images
+        then:
+          properties:
+            review_reasons:
+              contains:
+                const: insufficient_frames
+      - if:
+          properties:
+            shelf_id:
+              type: 'null'
+          required:
+          - shelf_id
+        then:
+          properties:
+            review_reasons:
+              contains:
+                const: shelf_unknown
+            levels:
+              const: -1
+    EdgeManifest:
+      type: object
+      required:
+      - recording
+      - event
+      additionalProperties: false
+      properties:
+        recording:
+          $ref: '#/components/schemas/EdgeRecordingManifest'
+        event:
+          $ref: '#/components/schemas/EdgeEventManifest'
+        action_detail:
+          anyOf:
+          - $ref: '#/components/schemas/EdgeActionDetailManifest'
+          - type: 'null'
+          description: 仅 interaction 必填对象；in 与 out 必须缺省或为 null
+      allOf:
+      - if:
+          properties:
+            event:
+              properties:
+                action:
+                  const: interaction
+        then:
+          required:
+          - action_detail
+          properties:
+            action_detail:
+              type: object
+        else:
+          properties:
+            action_detail:
+              type: 'null'
+    EdgeUploadResult:
+      type: object
+      required:
+      - recording_id
+      - event_id
+      - action
+      - action_detail_ids
+      properties:
+        recording_id:
+          type: integer
+          format: int64
+        event_id:
+          type: integer
+          format: int64
+        action:
+          type: string
+          enum:
+          - in
+          - out
+          - interaction
+        action_detail_ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          maxItems: 5
+      additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            action:
+              enum:
+              - in
+              - out
+        then:
+          properties:
+            action_detail_ids:
+              maxItems: 0
+    Feature:
+      type: array
+      minItems: 512
+      maxItems: 512
+      items:
+        type: number
+      description: 单张人体裁剪的 OSNet 特征。转 float32 后有限且非零，逐行 L2 归一化。
+    ObservationTimes:
+      type: array
+      minItems: 3
+      maxItems: 5
+      items:
+        $ref: '#/components/schemas/Timestamp'
+      uniqueItems: true
+      description: 按时间升序，与 features 等长且逐项对应，在轨迹或交互窗口内。
+    FeatureRows:
+      type: array
+      minItems: 3
+      maxItems: 5
+      items:
+        $ref: '#/components/schemas/Feature'

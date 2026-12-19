@@ -1,0 +1,104 @@
+# BayHack RK3568 shelf-B edge agent configuration.
+# Secrets never belong here; base_url points at the (mock or real) backend.
+
+device:
+  camera_id: "shelf-b"          # shelf-demo used in package examples only
+  shelf_id: "E3"                # reported shelf; calibration zones carry their own ids
+
+paths:
+  models_dir: "models"
+  pose:
+    rknn: "models/shelf.rknn"        # may be absent -> ONNX fallback (logged)
+    onnx: "models/yolo26n-pose.onnx"
+  reid:
+    rknn: "models/osnet.rknn"
+    onnx: "models/osnet.onnx"
+  calibration: "config/shelf_calibration.yaml"
+  spool: "data/spool"
+
+source:
+  kind: "file"                  # file | mipi
+  file:
+    path: ""                    # mp4 file or directory of mp4s
+    pace: "realtime"            # realtime | asap
+    loop: false
+    drop_rate: 0.0              # simulated inference-frame drops
+  mipi:
+    device: "/dev/video-camera0"
+    width: 1632
+    height: 1224
+    fps: 30
+
+inference:
+  fps: 10                       # pose inferences per second (skip frames beyond)
+  conf: 0.15
+
+tracking:
+  lost_ms: 1200
+
+pipeline:
+  max_rows: 6000                # ~10 min at 10 fps
+  max_frames: 3000
+
+evidence:
+  pre_ms: 3000                  # recording window padding before session start
+  post_ms: 3000                 # ... and after session end
+  video_fps: 10                 # written video fps when using stored frames
+  jpeg_quality: 90
+
+identity:
+  feature_fps: 4                # candidate sampling cadence (bin 200ms)
+  retry_exists: 1               # limited retries before sealing as unknown
+
+upload:
+  base_url: "http://192.168.200.110:18000"   # mock-server default; real: http://192.168.200.6:18000
+  timeout_s: 60                 # exists/connect timeout; upload read timeout is fixed 300s in client.py
+  idempotency_enabled: false    # flip only after server confirms Idempotency-Key support
+  drain_interval_s: 5
+  max_pending_alarm: 100
+
+interaction:                    # SessionMachine thresholds (ParTrace defaults)
+  wrist_confidence: 0.35
+  enter_ms: 300
+  max_start_gap_ms: 150
+  same_visit_gap_ms: 5000
+  departure_ms: 1000
+  missing_ms: 750
+  margin_px_at_720: 10
+  minimum_reach_motion_px_at_720: 5
+  minimum_observations: 3
+  departure_distance_px_at_720: 50
+  departure_body_width_ratio: 0.8
+
+algorithm_parameters:           # reach.py / layer vote (ParTrace defaults)
+  hand_geometry:
+    joint_confidence: 0.35
+    forearm_min_px_at_720: 8
+    forearm_max_body_ratio: 0.5
+    extension_ratio: 0.4
+    uncertainty_min_ratio: 0.25
+    uncertainty_max_ratio: 0.55
+  reach:
+    minimum_samples: 5
+    onset_tolerance_ms: 300
+    smooth_window_ms: 80
+    search_window_ms: 3000
+    minimum_approach_px_at_720: 15
+    minimum_approach_ms: 150
+    retreat_confirm_ms: 200
+    retreat_distance_px_at_720: 12
+    retreat_smooth_window_ms: 120
+    retreat_median_px_at_720: 10
+    max_observation_gap_ms: 150
+    withdrawal_window_ms: 1600
+    withdrawal_min_ms: 300
+    withdrawal_distance_px_at_720: 18
+    withdrawal_amplitude_ratio: 0.3
+    early_hand_tolerance_ms: 500
+  layer_vote:
+    window_ms: 120
+    minimum_support: 3
+    minimum_fraction: 0.7
+  evidence:
+    before_ms: 300
+    after_ms: 300

@@ -1,0 +1,14 @@
+{
+  "recording": {
+    "started_at": "2026-12-19T02:15:00.000Z",
+    "ended_at": "2026-12-19T02:15:10.000Z",
+    "file_name": "20261219T021500000Z_20261219T021510000Z.mp4"
+  },
+  "event": {
+    "human_id": "H1",
+    "action": "in",
+    "camera_id": "door-demo",
+    "started_at": "2026-12-19T02:15:03.000Z",
+    "ended_at": "2026-12-19T02:15:07.000Z"
+  }
+}

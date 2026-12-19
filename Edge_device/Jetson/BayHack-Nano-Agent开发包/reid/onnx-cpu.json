@@ -1,0 +1,5 @@
+{
+  "samples": 5,
+  "max_abs_error_after_l2": 5.125999450683594e-06,
+  "min_cosine_after_l2": 0.9999998807907104
+}

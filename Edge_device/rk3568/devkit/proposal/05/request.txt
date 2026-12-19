@@ -1,0 +1,13 @@
+curl -i "$BASE_URL/api/v1/edge/recordings" -F 'manifest=@manifest.json;type=application/json' \
+  -F 'original_files=@original/videos/20261219T021500000Z_20261219T021510000Z.mp4;type=video/mp4' \
+  -F 'original_files=@original/keyframes/20261219T021502000Z.jpg;type=image/jpeg' \
+  -F 'original_files=@original/keyframes/20261219T021503000Z.jpg;type=image/jpeg' \
+  -F 'original_files=@original/keyframes/20261219T021505000Z.jpg;type=image/jpeg' \
+  -F 'original_files=@original/keyframes/20261219T021507000Z.jpg;type=image/jpeg' \
+  -F 'original_files=@original/keyframes/20261219T021508000Z.jpg;type=image/jpeg' \
+  -F 'annotated_files=@annotated/videos/20261219T021500000Z_20261219T021510000Z.mp4;type=video/mp4' \
+  -F 'annotated_files=@annotated/keyframes/20261219T021502000Z.jpg;type=image/jpeg' \
+  -F 'annotated_files=@annotated/keyframes/20261219T021503000Z.jpg;type=image/jpeg' \
+  -F 'annotated_files=@annotated/keyframes/20261219T021505000Z.jpg;type=image/jpeg' \
+  -F 'annotated_files=@annotated/keyframes/20261219T021507000Z.jpg;type=image/jpeg' \
+  -F 'annotated_files=@annotated/keyframes/20261219T021508000Z.jpg;type=image/jpeg'
