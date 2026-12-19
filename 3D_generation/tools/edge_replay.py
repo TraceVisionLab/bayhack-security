@@ -36,7 +36,7 @@ SOURCES = {
 }
 # 货架那段录像比门口那段晚几秒开始。两段录像没有共同时钟，这是孪生页面按「每个人都来得及从门口走到货架」推算的值
 SHELF_DELAY = 10.5
-SHELF_ID = 'A'
+DEFAULT_SHELF_ID = 1
 
 # 门口那一路的会话（sessions.js）：档案号、人在画面里的起止（门口录像秒数）
 DOOR = [('G0004', 6.6, 9.0), ('G0005', 11.6, 12.9), ('G0006', 13.1, 14.6)]
@@ -59,6 +59,10 @@ def stamp(base, seconds):
     """base 之后 seconds 秒，写成接口要的格式（UTC，毫秒）。"""
     at = base + dt.timedelta(milliseconds=round(seconds * 1000))
     return at.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (at.microsecond // 1000)
+
+
+def file_stamp(timestamp):
+    return timestamp.translate(str.maketrans('', '', '-:.'))
 
 
 def run_ffmpeg(args):
@@ -148,10 +152,13 @@ def main():
     ap.add_argument('--again', action='store_true', help='这个后端已经报过一次，仍然再报一批')
     ap.add_argument('--raw', action='store_true', help='照算法的原始输出报：没归到人的取件 human_id 为 null')
     ap.add_argument('--realtime', action='store_true', help='从现在起照真实节奏一条一条报')
+    ap.add_argument('--shelf-id', type=int, default=DEFAULT_SHELF_ID, help='事件和包裹使用的数字货架号')
     ap.add_argument('--shelf-delay', type=float, default=SHELF_DELAY, help='货架录像比门口录像晚几秒开始（推算值）')
     ap.add_argument('--no-parcels', action='store_true', help='不登记包裹')
     ap.add_argument('--dry-run', action='store_true', help='只切片、打印计划，不发请求')
     args = ap.parse_args()
+    if not 1 <= args.shelf_id <= 2147483647:
+        ap.error('--shelf-id 必须为 1–2147483647 的整数')
 
     host = urllib.parse.urlsplit(args.backend).hostname or ''
     local = host in ('127.0.0.1', 'localhost', '::1') or host.endswith('.localhost')
@@ -170,18 +177,24 @@ def main():
     base = now + dt.timedelta(seconds=1) if args.realtime else now - dt.timedelta(seconds=int(total) + 3)
     api = Backend(args.backend)
 
+    note = os.path.join(ROOT, 'replay-seed.json')
+    try:
+        with open(note, encoding='utf-8') as f:
+            runs = json.load(f).get('runs', [])
+    except (OSError, ValueError):
+        runs = []
+
     if not args.dry_run:
         api.get('/events?limit=1')
-        known = [h for h, _, _ in DOOR if api.get(f'/person-profiles/{h}', ok=(200, 404))[0] == 200]
-        if known and not args.again:
-            sys.exit(f'这个后端里已经有 {"、".join(known)} 的档案，像是报过一次了。事件接口不是幂等的，再报会多出一批重复事件；'
-                     f'确实要再报就加 --again。没有写入任何数据。')
-    else:
-        known = []
+        previous = next((r for r in reversed(runs) if r['backend'] == args.backend), None)
+        if previous and previous['recordings'] and not args.again:
+            last = previous['recordings'][-1]['event_id']
+            if api.get(f'/events/{last}', ok=(200, 404))[0] == 200:
+                sys.exit('已向此后端上报过事件，重复上报请加 --again。没有写入任何数据。')
 
     print(f'后端 {args.backend}  时间线 0 秒 = {stamp(base, 0)}  {"原始归属" if args.raw else "整理后的归属"}'
           f'{"  照真实节奏" if args.realtime else ""}{"  （演练，不发请求）" if args.dry_run else ""}')
-    made, enrolled = [], set(known)
+    made, enrolled = [], {}
     with tempfile.TemporaryDirectory(prefix='edge-replay-') as tmp:
         for e in events:
             src = SOURCES[e['feed']]
@@ -195,64 +208,66 @@ def main():
                 seen = next((d for d in DOOR if d[0] == human), None)
                 cover = os.path.join(tmp, f'cover-{human}.jpg')
                 grab_frame(SOURCES['door']['file'], (seen[1] + seen[2]) / 2 if seen else 1.0, cover)
-                profile = {'human_id': human, 'feature': placeholder_feature(human), 'first_seen_at': stamp(base, seen[1] if seen else e['a'] + e['shift'])}
-                api.post_form('/person-profiles', [
+                start, end = stamp(base, seen[1]), stamp(base, seen[2])
+                profile = {'camera_id': SOURCES['door']['camera'], 'action': 'in',
+                           'started_at': start, 'ended_at': end, 'first_seen_at': start,
+                           'features': [placeholder_feature(human)], 'captured_at': [start]}
+                _, created = api.post_form('/person-profiles', [
                     ('profile', 'profile.json', 'application/json', json.dumps(profile).encode('utf-8')),
                     ('cover', 'cover.jpg', 'image/jpeg', open(cover, 'rb').read()),
                 ])
-                enrolled.add(human)
+                enrolled[human] = created['human_id']
                 print(f'  建档 {human}（占位特征向量）')
 
             clip = os.path.join(tmp, f'{e["key"]}.mp4')
             cut_clip(src['file'], e['clip0'], e['clip1'] - e['clip0'], clip)
             shift = e['shift']
+            start, end = stamp(base, e['clip0'] + shift), stamp(base, e['clip1'] + shift)
+            video_name = f'{file_stamp(start)}_{file_stamp(end)}.mp4'
             manifest = {
-                'recording': {'started_at': stamp(base, e['clip0'] + shift), 'ended_at': stamp(base, e['clip1'] + shift), 'file_name': f'{e["key"]}.mp4'},
-                'event': {'human_id': human, 'action': e['action'], 'camera_id': src['camera'],
+                'recording': {'started_at': start, 'ended_at': end, 'file_name': video_name},
+                'event': {'human_id': enrolled.get(human), 'action': e['action'], 'camera_id': src['camera'],
                           'started_at': stamp(base, e['a'] + shift), 'ended_at': stamp(base, e['b'] + shift)},
             }
-            files = [('files', f'{e["key"]}.mp4', 'video/mp4', open(clip, 'rb').read())]
+            files = [(video_name, 'video/mp4', open(clip, 'rb').read())]
             if e['action'] == 'interaction':
                 images = []
                 for i in range(5):
                     at = e['a'] + (e['b'] - e['a']) * (0.1 + 0.2 * i)   # 取件那一段的 10%、30%、50%、70%、90% 处
-                    name = f'{e["key"]}-f{i + 1}.jpg'
+                    name = file_stamp(stamp(base, at + shift)) + '.jpg'
                     grab_frame(src['file'], at, os.path.join(tmp, name))
                     images.append({'file_name': name, 'captured_at': stamp(base, at + shift)})
-                    files.append(('files', name, 'image/jpeg', open(os.path.join(tmp, name), 'rb').read()))
-                manifest['action_detail'] = {'shelf_id': SHELF_ID, 'levels': e['level'], 'images': images}
+                    files.append((name, 'image/jpeg', open(os.path.join(tmp, name), 'rb').read()))
+                manifest['action_detail'] = {'shelf_id': args.shelf_id, 'levels': e['level'], 'images': images, 'review_reasons': []}
 
-            what = {'in': '进门', 'interaction': f'取件 {SHELF_ID}-{e.get("level")}'}[e['action']]
+            what = {'in': '进门', 'interaction': f'取件 {args.shelf_id}-{e.get("level")}'}[e['action']]
             line = f'  {manifest["event"]["started_at"][11:23]}  {src["camera"]}  {human or "未识别":<8} {what}  片段 {e["clip1"] - e["clip0"]:.1f} s'
             if args.dry_run:
                 print(line)
                 continue
-            _, got = api.post_form('/edge/recordings', [('manifest', 'manifest.json', 'application/json', json.dumps(manifest).encode('utf-8')), *files])
+            # 回放源只有原片，演示时用同一份内容填充双版附件。
+            paired = [(group, *part) for group in ('original_files', 'annotated_files') for part in files]
+            _, got = api.post_form('/edge/recordings', [('manifest', 'manifest.json', 'application/json', json.dumps(manifest).encode('utf-8')), *paired])
             made.append({'recording_id': got['recording_id'], 'event_id': got['event_id'], 'feed': e['feed'], 'src0': round(e['clip0'], 3),
                          'started_at': manifest['recording']['started_at']})
             print(f'{line}  → 事件 {got["event_id"]}')
 
         if not args.no_parcels:
             for parcel_no, pickup, level in PARCELS:
-                record = {'client_record_id': f'replay-inbound-{parcel_no}', 'parcel_no': parcel_no, 'record_type': 'inbound',
-                          'pickup_code': pickup, 'shelf_id': SHELF_ID, 'levels': level, 'occurred_at': stamp(base, -3600)}
+                record = {'client_record_id': f'replay-inbound-{parcel_no}-{stamp(base, 0)}', 'parcel_no': parcel_no, 'record_type': 'inbound',
+                          'pickup_code': pickup, 'shelf_id': args.shelf_id, 'levels': level, 'occurred_at': stamp(base, -3600)}
                 if not args.dry_run:
                     api.post_json('/parcels/scan-records', record)
-            print(f'  {"将登记" if args.dry_run else "登记"}在架包裹 {len(PARCELS)} 件（货架 {SHELF_ID} 的 1–4 层）')
+            print(f'  {"将登记" if args.dry_run else "登记"}在架包裹 {len(PARCELS)} 件（货架 {args.shelf_id} 的 1–4 层）')
 
     if args.dry_run:
         return
     # 记下这一批是从哪两段录像的哪一秒切出来的：货架那段是手持拍的，孪生页面的机位视角要照这个跟着镜头动；页面也据此标出「回放上报」
-    note = os.path.join(ROOT, 'replay-seed.json')
-    try:
-        runs = json.load(open(note, encoding='utf-8')).get('runs', [])
-    except (OSError, ValueError):
-        runs = []
     runs.append({'backend': args.backend, 'base': stamp(base, 0), 'shelf_delay': args.shelf_delay, 'raw': args.raw, 'recordings': made})
     with open(note, 'w', encoding='utf-8') as f:
         json.dump({'runs': runs[-20:]}, f, ensure_ascii=False, indent=1)
         f.write('\n')
-    print(f'报完：事件 {len(made)} 条，新建档案 {len(enrolled) - len(known)} 份。人物特征向量是占位数据，不能用来比对。')
+    print(f'报完：事件 {len(made)} 条，新建档案 {len(enrolled)} 份。人物特征向量是占位数据，不能用来比对。')
 
 
 if __name__ == '__main__':

@@ -87,7 +87,7 @@ H5（`Frontend_web/H5`）的「数字孪生」入口 `/twin` 嵌的就是这个�
 后端事件里的 `camera_id`、`shelf_id` 对到场景里的哪台摄像头、哪个货架，写在 `config.js` 每个场景的 `aliases` 里（键是场景里的编号，值是后端可能用的别的叫法，同名的不用写）：
 
 ```js
-aliases: { cameras: { 'CAM-1': ['door-cam-1'], 'CAM-2': ['shelf-cam-1'] }, shelves: { A: [] } },
+aliases: { cameras: { 'CAM-1': ['door-cam-1'], 'CAM-2': ['shelf-cam-1'] }, shelves: { A: [1] } },
 ```
 
 对不上的摄像头按动作归：`in`／`out` 归门口那台，`interaction` 归货架那台。场景只有一个货架时，对不上的货架编号也归它。层号超出货架层数的交互只列在时间线上，不点亮。边缘设备的正式编号定下来后，只改这张表。
@@ -100,6 +100,8 @@ aliases: { cameras: { 'CAM-1': ['door-cam-1'], 'CAM-2': ['shelf-cam-1'] }, shelv
 python3 3D_generation/tools/edge_replay.py
 ```
 
+演示使用后端分配的人物编号。只有原片时，双版附件均使用原片内容，不包含额外标注。重复上报会新增档案和事件。
+
 报上去的是 3 份人物档案、3 条 `in`、2 条 `interaction`（各 5 张关键帧）、每条事件一段录像片段，另登记 7 件在架包裹（单号和场景里货架上的包裹一致）。只用标准库，切片和取帧要本机有 `ffmpeg`。
 
 | 参数 | 说明 |
@@ -108,6 +110,7 @@ python3 3D_generation/tools/edge_replay.py
 | `--raw` | 照算法的原始输出报：第一次取件没认出是谁（`human_id` 为 `null`） |
 | `--again` | 这个后端已经报过，仍然再报一批（事件接口不幂等，会多出一批） |
 | `--dry-run` | 只打印要报什么，不发请求 |
+| `--shelf-id 1` | 事件和入库共用的数字货架号，默认 1 对应场景 A。修改时同步调整 `config.js` 的货架别名 |
 | `--no-parcels` | 不登记包裹 |
 | `--backend`、`--allow-remote` | 默认只往本机后端报；报到别的机器两个都要写 |
 
