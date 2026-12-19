@@ -13,13 +13,14 @@ type Mode = "detailed" | "wireframe";
 const VIEW_LABEL: Record<ViewName, string> = {
   overview: "总览",
   shelf: "正对货架 A",
-  cam1: "CAM-1 视角",
-  cam2: "CAM-2 门口",
+  cam1: "CAM-1 门口",
+  cam2: "CAM-2 货架",
 };
 
+// Numbered in walking order: the door first (CAM-1), then the shelf (CAM-2).
 const CAM_POS = {
-  cam1: new THREE.Vector3(2.85, 2.6, -1.15),
-  cam2: new THREE.Vector3(-2.75, 2.35, 2.85),
+  cam1: new THREE.Vector3(-2.75, 2.35, 2.85),
+  cam2: new THREE.Vector3(2.85, 2.6, -1.15),
 };
 const HOME_TARGET = new THREE.Vector3(0, 0.85, -0.15);
 
@@ -366,8 +367,8 @@ export default function TwinPage() {
       scene.add(label);
       frustums.push(label);
     };
-    addCam("CAM-1 · 货架", CAM_POS.cam1, new THREE.Vector3(shelfX, 1.0, shelfZ), 0x1463e0, "#1463e0");
-    addCam("CAM-2 · 门口", CAM_POS.cam2, new THREE.Vector3(-1.3, 0.7, 1.7), 0x8fb8e8, "#5da2ff");
+    addCam("CAM-1 · 门口", CAM_POS.cam1, new THREE.Vector3(-1.3, 0.7, 1.7), 0x8fb8e8, "#5da2ff");
+    addCam("CAM-2 · 货架", CAM_POS.cam2, new THREE.Vector3(shelfX, 1.0, shelfZ), 0x1463e0, "#1463e0");
 
     // ---- sparse architectural labels + one real dimension line
     const labels: THREE.Object3D[] = [];
@@ -503,8 +504,8 @@ export default function TwinPage() {
       overview: { pos: new THREE.Vector3(5.3, 4.3, 6.3), tgt: HOME_TARGET.clone() },
       shelf: { pos: new THREE.Vector3(1.95, 1.55, 2.1), tgt: new THREE.Vector3(1.95, 0.95, -0.75) },
       // pulled back from the physical cameras so their bodies/mounts stay out of frame
-      cam1: { pos: new THREE.Vector3(6.0, 3.4, 2.2), tgt: new THREE.Vector3(1.4, 1.05, -0.6) },
-      cam2: { pos: new THREE.Vector3(-5.6, 3.6, 5.6), tgt: new THREE.Vector3(-0.6, 0.7, 1.6) },
+      cam1: { pos: new THREE.Vector3(-5.6, 3.6, 5.6), tgt: new THREE.Vector3(-0.6, 0.7, 1.6) },
+      cam2: { pos: new THREE.Vector3(6.0, 3.4, 2.2), tgt: new THREE.Vector3(1.4, 1.05, -0.6) },
     };
     const p = presets[view];
     s.target.copy(p.tgt);
@@ -615,8 +616,8 @@ export default function TwinPage() {
           <h2 className="card__title">监控回放</h2>
           <p className="muted">对准货架 A</p>
           <div className="twin__cams">
-            <button type="button" className={"twin-cam" + (view === "cam1" ? " is-active" : "")} onClick={() => setView("cam1")}>CAM-1 货架</button>
-            <button type="button" className={"twin-cam" + (view === "cam2" ? " is-active" : "")} onClick={() => setView("cam2")}>CAM-2 门口</button>
+            <button type="button" className={"twin-cam" + (view === "cam1" ? " is-active" : "")} onClick={() => setView("cam1")}>CAM-1 门口</button>
+            <button type="button" className={"twin-cam" + (view === "cam2" ? " is-active" : "")} onClick={() => setView("cam2")}>CAM-2 货架</button>
           </div>
           {event ? (
             <div className="twin-event">
