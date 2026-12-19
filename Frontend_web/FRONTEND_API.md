@@ -1,6 +1,5 @@
 # 前端接口文档（Agent 对话 + 视频 + 3D 孪生）
-> 依据：`Backend/docs/DATABASE_DESIGN.md`（4 张表，唯一权威）、`API_DESIGN.md` 与 `openapi.yaml`（已有 3 个边缘接口）。
-> 本文档只新增前端只读面；已有边缘接口路径、字段与语义不变，前端不调用它们。持久化字段只能来自 `person_profiles`、`events`、`action_details`、`recordings`，不新增表、不新增列（例外：`agent_sessions`/`agent_messages` 由迁移 004 新增，仅存对话消息与引用，不改变四张核心表字段口径，见 5.1.1）。
+> 事件原始字段仍来自四张核心表。迁移 005 的视频分析结果仅在事件详情单独展示，见 3.2。数据定义见 [数据库设计](../Backend/docs/DATABASE_DESIGN.md)。
 
 ## 1. 总览
 ### 1.1 Base URL 与通用约定
@@ -27,7 +26,7 @@
 | 方法 + 路径 | 用途 | 调用页面 |
 | --- | --- | --- |
 | `GET /events` | 事件列表（筛选 + 游标分页） | 首页、事件列表、实时预览降级 |
-| `GET /events/{event_id}` | 事件详情：事件 + 录像 + 关键帧 + 人物封面可用性 | 事件详情、孪生深链、AI 追溯证据卡 |
+| `GET /events/{event_id}` | 事件、录像、关键帧、人物封面可用性与可空的视频分析 | 事件详情、孪生深链、AI 追溯证据卡 |
 | `GET /person-profiles` | 人物列表（不含特征向量） | 首页人物区、我的 |
 | `GET /person-profiles/{human_id}` | 人物详情：档案 + 最近事件派生信息 | 事件详情人物入口、AI 追溯 |
 | `GET /home/summary` | 首页汇总：计数聚合 + 最近事件 | 首页 |
@@ -158,6 +157,7 @@
       "image_url": "/api/v1/events/21/action-details/31/media"
     }
   ],
+  "video_analysis": null,
   "person": {
     "human_id": "person-a-001", "cover_available": true,
     "cover_url": "/api/v1/person-profiles/person-a-001/cover/media"
@@ -165,6 +165,38 @@
 }
 ```
 （示例帧只列第 1 帧，实际 interaction 恒为 5 帧。`recording.offset_seconds` 为计算字段，定位公式见 4.1。）
+#### 3.2.1 视频分析
+
+`video_analysis` 是与 `event` 同级的只读字段。无任务时为 null。处理中可间隔数秒重读详情，进入终态即停。查询不会启动推理。H5 页面本次没有改动，包裹候选和排序仍使用原事件。
+
+| status | description | interaction_review | error_code | finished_at |
+| --- | --- | --- | --- | --- |
+| pending / running | null | null | null | null |
+| completed | 中文描述 | 仅交互有值 | null | UTC 完成时间 |
+| failed | null | null | 例如 model_timeout | UTC 完成时间 |
+
+以下为成功的交互分析对象示例。原事件上报第 3 层，模型观察到第 2 层。四项和总体 verdict 取 consistent（一致）、inconsistent（明确矛盾）或 inconclusive（证据不足）。未知观察值为 null。回放定位用 `evidence[].start_ms / 1000` 秒，时间以录像开头为零点。frame_indices 关联现有 frames 的 frame_index。内容按纯文本呈现。
+
+```json
+{
+  "status": "completed",
+  "description": "画面中一人伸手接触第二层纸箱后收回。",
+  "interaction_review": {
+    "verdict": "inconsistent",
+    "checks": {
+      "action": {"verdict":"consistent","reason":"可见手接触货架或架上物品。"},
+      "time_window": {"verdict":"consistent","reason":"接触与上报时间窗重合。"},
+      "shelf_id": {"verdict":"inconclusive","reason":"货架编号缺少可核对的声明或清晰画面。"},
+      "levels": {"verdict":"inconsistent","reason":"层号上报为 3，画面观察为 2。"}
+    },
+    "observed": {"contact":"yes","shelf_id":null,"levels":2,"start_ms":3250,"end_ms":5250},
+    "evidence": [{"start_ms":3250,"end_ms":5250,"note":"手接触纸箱。","frame_indices":[3]}]
+  },
+  "error_code": null,
+  "finished_at": "2026-12-18T09:10:24.000Z"
+}
+```
+
 ### 3.3 人物列表与详情
 `GET /person-profiles`：1.2 游标分页（按 `person_profiles.id` 倒序），可按 `human_id` 精确筛选；列表项为 `id`、`human_id`、`first_seen_at`、`cover_available`、`cover_url` 及三个 `latest_*` 与 `event_count`（计算字段，见 2.2），**不含 feature**。`GET /person-profiles/{human_id}`：不存在 404；响应为列表项全字段另加 `recent_events`（该人按 `events.id` 倒序前 10 条，字段同 3.1，无则 `[]`）。
 ### 3.4 首页汇总 `GET /home/summary`
@@ -321,7 +353,7 @@ export const CAMERA_LAYOUT: Record<string, { position: [number, number, number];
 | 计划确认步骤 | 会话持久化与历史会话列表已由 5.1.1 提供（服务端为真源）；计划卡仍不支持，提问后直接流式作答 |
 | 设备在线/离线、信号、固件、存储容量、分组 | 只列编号（事件去重）与最近事件时间，不显示任何状态徽标 |
 | 云台、语音对讲、抓拍指令、直播预览 | 只保留录像回放与事件列表，预览用最新录像代替，控制按钮不渲染 |
-| 丢失追踪责任结论、多模态复核结论、连续轨迹定位 | 单号查询与候选收敛已由 `parcels` 接口提供（候选仅表示锚点货架/层数与时间窗内有过交互，不证明取走包裹）；无多模态复核 Tier A 优先、无责任人/偷取结论、无概率分数 |
+| 丢失追踪责任结论、连续轨迹定位 | 视频分析仅供回放核查，不参与候选排序，不证明取走包裹，不认定责任 |
 
 ## 8. TypeScript 类型与调用示例
 类型与第 2、3 节字典一一对应（`id` 为 number、`levels` 为整数），前端可直接抄：
@@ -350,9 +382,24 @@ export interface FrameInfo {
   captured_at: string | null; frame_offset_seconds: number | null;
   image_available: boolean; image_url: string | null;
 }
+export type Verdict = "consistent" | "inconsistent" | "inconclusive";
+export interface InteractionReview {
+  verdict: Verdict;
+  checks: Record<"action" | "time_window" | "shelf_id" | "levels", { verdict: Verdict; reason: string }>;
+  observed: {
+    contact: "yes" | "no" | "unknown"; shelf_id: string | null; levels: number | null;
+    start_ms: number | null; end_ms: number | null;
+  };
+  evidence: { start_ms: number; end_ms: number; note: string; frame_indices: number[] }[];
+}
+export type VideoAnalysis =
+  | { status: "pending" | "running"; description: null; interaction_review: null; error_code: null; finished_at: null }
+  | { status: "failed"; description: null; interaction_review: null; error_code: string; finished_at: string }
+  | { status: "completed"; description: string; interaction_review: InteractionReview | null; error_code: null; finished_at: string };
 export interface EventDetail {
   event: EventItem; recording: RecordingInfo; frames: FrameInfo[];
   person: { human_id: string; cover_available: boolean; cover_url: string | null } | null;
+  video_analysis: VideoAnalysis | null;
 }
 export interface Page<T> { items: T[]; next_cursor: string | null; }
 export interface Citation {

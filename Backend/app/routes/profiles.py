@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from urllib.parse import quote
 
 import psycopg
@@ -10,18 +11,16 @@ from starlette.datastructures import UploadFile
 
 from ..core.admission import admit
 from ..core.errors import ApiError
-from ..domain.media import validate_image, validate_safe_basename
+from ..domain.media import validate_image_info, validate_safe_basename
+from ..domain.reid import OccupancyRegistry, door_decide, shelf_decide
 from ..domain.storage import cleanup_paths, finalize_files, new_staging_dir, remove_staging, write_staged
 from ..domain.validation import (
     feature_to_pgvector,
-    forbid_unknown_fields,
     format_timestamp,
+    parse_reid_probe,
+    parse_threshold_overrides,
     parse_timestamp,
-    require_fields,
     require_object,
-    validate_feature,
-    validate_id_text,
-    validate_threshold,
 )
 
 router = APIRouter(
@@ -73,6 +72,35 @@ def _dependency_error() -> ApiError:
     return ApiError(503, "dependency_unavailable", "database is unavailable")
 
 
+def _occupancy(request: Request, settings) -> OccupancyRegistry:
+    registry = getattr(request.app.state, "reid_occupancy", None)
+    if registry is None:
+        registry = OccupancyRegistry(ttl_seconds=settings.occupancy_ttl_seconds)
+        request.app.state.reid_occupancy = registry
+    return registry
+
+
+def _load_gallery(pool, model_version: str) -> dict[str, list[list[float]]]:
+    gallery: dict[str, list[list[float]]] = {}
+    with pool.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT p.human_id, t.feature "
+                "FROM person_templates t "
+                "JOIN person_profiles p ON p.id = t.profile_id "
+                "WHERE t.model_version = %s "
+                "ORDER BY p.id ASC, t.slot ASC",
+                (model_version,),
+            )
+            for human_id, feature in cur.fetchall():
+                if isinstance(feature, str):
+                    values = [float(v) for v in feature.strip("[]").split(",") if v]
+                else:
+                    values = [float(v) for v in feature]
+                gallery.setdefault(human_id, []).append(values)
+    return gallery
+
+
 @router.post("/person-profiles", status_code=201)
 async def create_person_profile(request: Request) -> JSONResponse:
     settings = request.app.state.settings
@@ -86,36 +114,43 @@ async def create_person_profile(request: Request) -> JSONResponse:
     if "profile" not in form:
         raise _validation("profile is required", "profile", "required")
     profile_data = _parse_json_object(
-        await _part_bytes(form["profile"], settings.max_json_bytes, "profile"),
+        await _part_bytes(form["profile"], settings.max_reid_json_bytes, "profile"),
         "profile",
     )
-    forbid_unknown_fields(
-        profile_data, {"human_id", "feature", "first_seen_at"}, "profile"
-    )
-    require_fields(
-        profile_data, ["human_id", "feature", "first_seen_at"], "profile"
-    )
-    human_id = validate_id_text(profile_data["human_id"], "profile.human_id")
-    feature = validate_feature(profile_data["feature"], "profile.feature")
+    if "thresholds" in profile_data:
+        raise _validation(
+            "profile.thresholds is not allowed", "profile.thresholds", "unexpected_field"
+        )
+    probe = parse_reid_probe(profile_data, "profile")
+    if probe["action"] != "in":
+        raise _validation("profile.action must be in", "profile.action", "invalid_action")
+    if "first_seen_at" not in profile_data:
+        raise _validation(
+            "profile.first_seen_at is required", "profile.first_seen_at", "required"
+        )
     first_seen_at = parse_timestamp(
         profile_data["first_seen_at"], "profile.first_seen_at"
     )
+    if first_seen_at < probe["started_at"] or first_seen_at > probe["ended_at"]:
+        raise _validation(
+            "profile.first_seen_at must lie within the window",
+            "profile.first_seen_at",
+            "out_of_window",
+        )
 
     cover_part = form.get("cover")
     cover_bytes: bytes | None = None
     cover_ext: str | None = None
-    cover_path: str | None = None
     if cover_part is not None and not (isinstance(cover_part, str) and cover_part == ""):
         if isinstance(cover_part, UploadFile) and cover_part.filename:
             validate_safe_basename(cover_part.filename, "cover.file_name")
-        cover_bytes = await _part_bytes(
-            cover_part, settings.max_cover_bytes, "cover"
-        )
-        cover_ext = validate_image(cover_bytes)
-        cover_path = f"person-covers/{quote(human_id, safe='')}.{cover_ext}"
+        cover_bytes = await _part_bytes(cover_part, settings.max_cover_bytes, "cover")
+        cover_ext = validate_image_info(cover_bytes)[0]
 
     staging_dir = new_staging_dir(settings.media_root)
     staged_cover = None
+    profile_id = 0
+    human_id = ""
     try:
         if cover_bytes is not None:
             staged_cover = write_staged(staging_dir, "cover.bin", cover_bytes)
@@ -123,33 +158,49 @@ async def create_person_profile(request: Request) -> JSONResponse:
             with pool.connection() as conn:
                 with conn.transaction():
                     with conn.cursor() as cur:
+                        placeholder = f"pending-{uuid.uuid4().hex}"
                         cur.execute(
                             "INSERT INTO person_profiles "
-                            "(human_id, feature, cover_path, first_seen_at) "
-                            "VALUES (%s, %s::vector, %s, %s) RETURNING id",
-                            (
-                                human_id,
-                                feature_to_pgvector(feature),
-                                cover_path,
-                                first_seen_at,
-                            ),
+                            "(human_id, cover_path, first_seen_at) "
+                            "VALUES (%s, NULL, %s) RETURNING id",
+                            (placeholder, first_seen_at),
                         )
                         profile_id = cur.fetchone()[0]
-        except psycopg.errors.UniqueViolation:
-            raise ApiError(
-                409,
-                "person_conflict",
-                f"human_id already exists: {human_id}",
-                details=[{"field": "human_id", "reason": "already_exists"}],
-            ) from None
+                        human_id = f"H{profile_id}"
+                        cover_path = (
+                            f"person-covers/{quote(human_id, safe='')}.{cover_ext}"
+                            if cover_ext is not None
+                            else None
+                        )
+                        cur.execute(
+                            "UPDATE person_profiles SET human_id = %s, cover_path = %s "
+                            "WHERE id = %s",
+                            (human_id, cover_path, profile_id),
+                        )
+                        for slot, (feature, captured_at) in enumerate(
+                            zip(probe["features"], probe["captured_at"]), start=1
+                        ):
+                            cur.execute(
+                                "INSERT INTO person_templates "
+                                "(profile_id, slot, feature, captured_at, model_version) "
+                                "VALUES (%s, %s, %s::vector, %s, %s)",
+                                (
+                                    profile_id,
+                                    slot,
+                                    feature_to_pgvector(feature),
+                                    captured_at,
+                                    settings.reid_model_version,
+                                ),
+                            )
         except psycopg.Error:
             raise _dependency_error() from None
 
-        if staged_cover is not None and cover_path is not None:
+        if staged_cover is not None and cover_ext is not None:
+            cover_path = f"person-covers/{quote(human_id, safe='')}.{cover_ext}"
             try:
                 finalize_files(settings.media_root, [(staged_cover, cover_path)])
             except OSError:
-                # Compensate: remove the just-created profile row and files.
+                # Compensate: remove the just-created profile (templates cascade).
                 try:
                     with pool.connection() as conn:
                         with conn.transaction():
@@ -171,7 +222,7 @@ async def create_person_profile(request: Request) -> JSONResponse:
             "id": profile_id,
             "human_id": human_id,
             "first_seen_at": format_timestamp(first_seen_at),
-            "cover_available": cover_path is not None,
+            "cover_available": cover_ext is not None,
         },
     )
 
@@ -182,51 +233,63 @@ async def check_person_exists(request: Request) -> JSONResponse:
     pool = request.app.state.pool
     if pool is None:
         raise _dependency_error()
+    limit = settings.max_reid_json_bytes
     content_length = request.headers.get("content-length")
     if content_length is not None:
         try:
-            if int(content_length) > settings.max_json_bytes:
+            if int(content_length) > limit:
                 raise _too_large("body")
         except ValueError:
             pass
     body = await request.body()
-    if len(body) > settings.max_json_bytes:
+    if len(body) > limit:
         raise _too_large("body")
     payload = _parse_json_object(body, "body")
-    forbid_unknown_fields(payload, {"feature", "similarity_threshold"}, "")
-    require_fields(payload, ["feature", "similarity_threshold"], "")
-    feature = validate_feature(payload["feature"], "feature")
-    threshold = validate_threshold(payload["similarity_threshold"])
+    probe = parse_reid_probe(payload)
+    if "first_seen_at" in payload:
+        raise _validation(
+            "first_seen_at is not allowed", "first_seen_at", "unexpected_field"
+        )
+    if probe["action"] == "interaction":
+        defaults = settings.shelf_thresholds()
+    else:
+        defaults = settings.door_thresholds()
+    thresholds = parse_threshold_overrides(payload.get("thresholds"), probe["action"], defaults)
 
-    vector_text = feature_to_pgvector(feature)
     try:
-        with pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT human_id, 1 - (feature <=> %s::vector) AS similarity "
-                    "FROM person_profiles "
-                    "ORDER BY feature <=> %s::vector ASC, id ASC LIMIT 1",
-                    (vector_text, vector_text),
-                )
-                row = cur.fetchone()
+        gallery = _load_gallery(pool, settings.reid_model_version)
     except psycopg.Error:
         raise _dependency_error() from None
 
-    if row is None:
-        similarity = None
-        matched_human_id = None
-        exists = False
+    if probe["action"] == "interaction":
+        decision = shelf_decide(
+            probe["features"], probe["captured_at"], probe["peers"], gallery, thresholds
+        )
     else:
-        similarity = max(-1.0, min(1.0, float(row[1])))
-        exists = similarity >= threshold
-        matched_human_id = row[0] if exists else None
+        registry = _occupancy(request, settings)
+        decision = door_decide(
+            probe["features"],
+            gallery,
+            thresholds,
+            occupancy=registry,
+            camera_id=probe["camera_id"],
+            started_at=probe["started_at"],
+            ended_at=probe["ended_at"],
+        )
+        if decision.exists and decision.human_id is not None:
+            registry.bind(
+                probe["camera_id"],
+                decision.human_id,
+                probe["started_at"],
+                probe["ended_at"],
+            )
 
     return JSONResponse(
         content={
-            "exists": exists,
-            "human_id": matched_human_id,
-            "similarity": similarity,
-            "similarity_threshold": threshold,
+            "exists": decision.exists,
+            "human_id": decision.human_id if decision.exists else None,
+            "similarity": decision.similarity,
             "metric": "cosine",
+            "decision": decision.decision,
         }
     )

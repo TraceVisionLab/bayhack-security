@@ -34,15 +34,13 @@ def client_pool_root():
 
 
 def _insert_person(pool, human_id: str, cover_path=None) -> None:
-    vec = [0.0] * 512
-    vec[1] = 1.0
     with pool.connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO person_profiles (human_id, feature, cover_path, first_seen_at) "
-                    "VALUES (%s, %s::vector, %s, %s)",
-                    (human_id, feature_to_pgvector(vec), cover_path, _dt("2026-12-17T08:00:00Z")),
+                    "INSERT INTO person_profiles (human_id, cover_path, first_seen_at) "
+                    "VALUES (%s, %s, %s)",
+                    (human_id, cover_path, _dt("2026-12-17T08:00:00Z")),
                 )
 
 
@@ -63,8 +61,8 @@ def _insert_recording_event(pool, human_id, started, file_path):
                 )
                 recording_id = cur.fetchone()[0]
                 cur.execute(
-                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id) "
-                    "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id, shelf_id, levels, review_reasons) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, 'E3', 3, '{}'::text[]) RETURNING id",
                     (human_id, "interaction", "shelf-cam-1", started, started + timedelta(minutes=2) if started else None, recording_id),
                 )
                 event_id = cur.fetchone()[0]

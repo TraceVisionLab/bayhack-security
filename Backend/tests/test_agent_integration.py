@@ -34,15 +34,13 @@ def client_and_pool():
 
 
 def _insert_person(pool, human_id: str) -> None:
-    vec = [0.0] * 512
-    vec[3] = 1.0
     with pool.connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO person_profiles (human_id, feature, cover_path, first_seen_at) "
-                    "VALUES (%s, %s::vector, NULL, %s)",
-                    (human_id, feature_to_pgvector(vec), _dt("2026-12-18T09:00:00Z")),
+                    "INSERT INTO person_profiles (human_id, cover_path, first_seen_at) "
+                    "VALUES (%s, NULL, %s)",
+                    (human_id, _dt("2026-12-18T09:00:00Z")),
                 )
 
 
@@ -58,9 +56,9 @@ def _insert_event(pool, human_id: str, shelf_id: str = "E3", levels: int = 3) ->
                 )
                 recording_id = cur.fetchone()[0]
                 cur.execute(
-                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id) "
-                    "VALUES (%s, 'interaction', 'shelf-cam-1', %s, %s, %s) RETURNING id",
-                    (human_id, _dt("2026-12-18T09:10:00Z"), _dt("2026-12-18T09:10:30Z"), recording_id),
+                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id, shelf_id, levels, review_reasons) "
+                    "VALUES (%s, 'interaction', 'shelf-cam-1', %s, %s, %s, %s, %s, '{}'::text[]) RETURNING id",
+                    (human_id, _dt("2026-12-18T09:10:00Z"), _dt("2026-12-18T09:10:30Z"), recording_id, shelf_id, levels),
                 )
                 event_id = cur.fetchone()[0]
                 cur.execute(
@@ -141,7 +139,10 @@ def test_agent_tables_exist_and_core_untouched(client_and_pool):
         "ended_at",
         "human_id",
         "id",
+        "levels",
         "recording_id",
+        "review_reasons",
+        "shelf_id",
         "started_at",
     ]
 

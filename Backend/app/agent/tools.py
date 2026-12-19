@@ -16,7 +16,8 @@ from ..domain.validation import format_timestamp
 
 _EVENT_COLUMNS = (
     "e.id, e.human_id, e.action, e.camera_id, e.started_at, e.ended_at, "
-    "e.recording_id, d.shelf_id, d.levels"
+    "e.recording_id, COALESCE(e.shelf_id, d.shelf_id), "
+    "COALESCE(e.levels, d.levels), COALESCE(e.review_reasons, '{}'::text[])"
 )
 _EVENT_FROM = (
     "FROM events e LEFT JOIN LATERAL ("
@@ -41,6 +42,7 @@ def _event_item(row) -> dict:
         "recording_id": row[6],
         "shelf_id": row[7],
         "levels": row[8],
+        "review_reasons": list(row[9] or []),
     }
 
 
@@ -58,15 +60,12 @@ def list_events(conn, scope: dict, limit: int = 20) -> list[dict]:
     if scope.get("camera_id") is not None:
         conditions.append("e.camera_id = %s")
         params.append(scope["camera_id"])
-    if scope.get("shelf_id") is not None or scope.get("levels") is not None:
-        clause = "EXISTS (SELECT 1 FROM action_details f WHERE f.event_id = e.id"
-        if scope.get("shelf_id") is not None:
-            clause += " AND f.shelf_id = %s"
-            params.append(scope["shelf_id"])
-        if scope.get("levels") is not None:
-            clause += " AND f.levels = %s"
-            params.append(scope["levels"])
-        conditions.append(clause + ")")
+    if scope.get("shelf_id") is not None:
+        conditions.append("COALESCE(e.shelf_id, d.shelf_id) = %s")
+        params.append(scope["shelf_id"])
+    if scope.get("levels") is not None:
+        conditions.append("COALESCE(e.levels, d.levels) = %s")
+        params.append(scope["levels"])
     if scope.get("time_from") is not None:
         conditions.append("e.started_at >= %s")
         params.append(scope["time_from"])
@@ -98,27 +97,37 @@ def event_detail(conn, event_id: int) -> dict | None:
             return None
         event = _event_item(row)
         cur.execute(
-            "SELECT id, started_at, ended_at FROM recordings WHERE id = %s",
+            "SELECT id, started_at, ended_at, file_path, annotated_file_path "
+            "FROM recordings WHERE id = %s",
             (event["recording_id"],),
         )
         rec = cur.fetchone()
         recording = (
-            {"id": rec[0], "started_at": _fmt(rec[1]), "ended_at": _fmt(rec[2])}
+            {
+                "id": rec[0],
+                "started_at": _fmt(rec[1]),
+                "ended_at": _fmt(rec[2]),
+                "media_available": availability(rec[3]),
+                "annotated_media_available": availability(rec[4]),
+            }
             if rec is not None
             else None
         )
         cur.execute(
-            "SELECT id, shelf_id, levels, image_path FROM action_details "
+            "SELECT id, shelf_id, levels, image_path, annotated_image_path, captured_at "
+            "FROM action_details "
             "WHERE event_id = %s ORDER BY id ASC LIMIT 5",
             (event_id,),
         )
         frames = [
             {
                 "id": frow[0],
-                "shelf_id": frow[1],
-                "levels": frow[2],
+                "shelf_id": frow[1] if frow[1] is not None else event["shelf_id"],
+                "levels": frow[2] if frow[2] is not None else event["levels"],
                 "frame_index": index,
-                "captured_at": _fmt(parse_captured_at(frow[3])),
+                "captured_at": _fmt(frow[5] or parse_captured_at(frow[3])),
+                "image_available": availability(frow[3]),
+                "annotated_image_available": availability(frow[4]),
             }
             for index, frow in enumerate(cur.fetchall(), start=1)
         ]
@@ -181,28 +190,31 @@ def build_citation(conn, event_id: int, action_detail_id: int | None) -> dict | 
     """
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id, human_id, action, started_at, recording_id "
+            "SELECT id, human_id, action, started_at, recording_id, shelf_id, levels "
             "FROM events WHERE id = %s",
             (event_id,),
         )
         ev = cur.fetchone()
         if ev is None:
             return None
-        shelf_id = None
-        levels = None
+        shelf_id = ev[5]
+        levels = ev[6]
         frame_index = None
         captured_at = None
         if action_detail_id is not None:
             cur.execute(
-                "SELECT id, shelf_id, levels, image_path FROM action_details "
+                "SELECT id, shelf_id, levels, image_path, captured_at FROM action_details "
                 "WHERE id = %s AND event_id = %s",
                 (action_detail_id, event_id),
             )
             det = cur.fetchone()
             if det is None:
                 return None
-            shelf_id, levels = det[1], det[2]
-            captured_at = _fmt(parse_captured_at(det[3]))
+            if det[1] is not None:
+                shelf_id = det[1]
+            if det[2] is not None:
+                levels = det[2]
+            captured_at = _fmt(det[4] or parse_captured_at(det[3]))
             cur.execute(
                 "SELECT COUNT(*) FROM action_details "
                 "WHERE event_id = %s AND id < %s",
@@ -210,14 +222,18 @@ def build_citation(conn, event_id: int, action_detail_id: int | None) -> dict | 
             )
             frame_index = cur.fetchone()[0] + 1
         else:
-            cur.execute(
-                "SELECT shelf_id, levels FROM action_details "
-                "WHERE event_id = %s ORDER BY id LIMIT 1",
-                (event_id,),
-            )
-            det = cur.fetchone()
-            if det is not None:
-                shelf_id, levels = det[0], det[1]
+            if shelf_id is None or levels is None:
+                cur.execute(
+                    "SELECT shelf_id, levels FROM action_details "
+                    "WHERE event_id = %s ORDER BY id LIMIT 1",
+                    (event_id,),
+                )
+                det = cur.fetchone()
+                if det is not None:
+                    if shelf_id is None:
+                        shelf_id = det[0]
+                    if levels is None:
+                        levels = det[1]
     return {
         "event_id": ev[0],
         "recording_id": ev[4],

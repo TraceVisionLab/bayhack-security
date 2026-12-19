@@ -1,21 +1,20 @@
 # 数据库设计（PostgreSQL + pgvector）
 
-> 状态：v0.4。依据：`Backend/docs/bayhack_table.xlsx`（Sheet1 四张表，唯一权威来源）、
+> 状态：v0.5。依据：`Backend/docs/bayhack_table.xlsx`（Sheet1 四张表，唯一权威来源）、
 > `Frontend_web/FRONTEND_API.md`（前端只读面）、`API_DESIGN.md`（边缘接口）、`openapi.yaml`、
 > `Backend/docs/EDGE_REQUIREMENTS.md`（包裹与丢失收敛口径，经现行字段名对齐）。
 > 核心表仍为四张，字段/类型/可空/约束与迁移 `001_init.sql` 完全一致，本版不改。
 > 前端新增面只用「关联查询 + 计算字段」实现，见第 6 节；为支撑前端查询新增迁移 `002` 索引（第 4.2 节，只建索引、不改字段）。
 > 包裹能力由迁移 `003` 新增 `parcels`、`parcel_records` 两表实现（第 3.5–3.6、6.5 节），外键只存在于这两张新表之间，不触碰核心四表。
-> 可选辅助表（cameras / shelves / Agent 会话）在第 8 节仅作设计预案，本期不建表、不写入迁移、不被现有接口依赖。
-> 本期范围外（暂停，不设计表）：多模态复核表，恢复时另行评审。
+> 004 启用 Agent 会话，005 启用独立视频分析表。机位与货架主表仍为预案。
 
 ## 1. 全局约定
 
 | 项 | 约定 |
 | --- | --- |
 | 数据库 | PostgreSQL 14 及以上，启用 `vector` 扩展（pgvector） |
-| 表 | 共 6 张：核心四表 `person_profiles`（人物档案表）、`events`（事件表）、`action_details`（动作详情表）、`recordings`（录像表）保持不变；迁移 `003` 另增 `parcels`（包裹本体）、`parcel_records`（入/出库流水）。第 8 节辅助表不在本期建表范围内 |
-| 主键 | 每张表 `id BIGSERIAL` 自增主键（xlsx 标注“长文本 PK、自增加”，按自增整数实现） |
+| 表 | 共 9 张业务表，含核心四表、两张包裹表、两张会话表和视频分析表 |
+| 主键 | 视频分析表使用 event_id，其余业务表使用 id BIGSERIAL |
 | 业务 ID | `human_id` 为唯一字符串，由边缘生成（1–100 字符、无控制字符），在人物档案表唯一，事件表与录像表引用它 |
 | 向量 | `feature` 用 pgvector `vector(512)`（xlsx 标注“向量(512)”），类型上固定 512 维 |
 | 层数 | `levels` 用 `SMALLINT`，1–20，自下而上（对 xlsx“长文本”的调整，已确认） |
@@ -46,7 +45,7 @@ erDiagram
 
 ## 3. 表结构
 
-“空”列：否 = NOT NULL，是 = 可空。以下四表字段与 `migrations/001_init.sql` 逐列一致，本版不变更任何字段。
+“空”列：否 = NOT NULL，是 = 可空。基础四表建于 `migrations/001_init.sql`，`005` 新增视频分析表，`006`/`007` 按 v0.5 调整人物模板与双媒体/事件级货架列（见第 3 节各表与 9.5 节）。
 
 ### 3.1 `person_profiles` 人物档案表
 
@@ -55,12 +54,27 @@ erDiagram
 | 字段 | 类型 | 空 | 约束与说明 |
 | --- | --- | --- | --- |
 | `id` | BIGSERIAL | 否 | 主键 |
-| `human_id` | TEXT | 否 | 唯一。边缘生成的唯一字符串，即 xlsx“人物ID（唯一的）” |
-| `feature` | `vector(512)` | 否 | 外观特征，非空。永不返回给前端 |
+| `human_id` | TEXT | 否 | 唯一。服务端生成 `H{id}`（与档案行同事务由自增 `id` 派生），边缘建档不再提交该值 |
 | `cover_path` | TEXT | 是 | 代表截图的私有存储键；未上传截图时为空。永不原样返回，只返回封面可用性与媒体 URL |
 | `first_seen_at` | TIMESTAMPTZ | 是 | 建档时间（首次看到该人的时间），由边缘上报 |
 
-无更新、无删除接口（只追加）。特征不设模型空间列、不做精确重复兜底，同特征不同 `human_id` 允许各自建档，这是 xlsx 简化口径的已知边界，见第 7 节。
+无更新、无删除接口（只追加）。相同特征允许各自建档，不做精确重复兜底。向量按模板存于 `person_templates`（见 3.1.1）。
+
+#### 3.1.1 `person_templates` 人物模板表（迁移 `006` 新增）
+
+每档案 1–5 条模板，槽位按建档数组序；比对只在当前 `model_version`（服务端配置 `REID_MODEL_VERSION`，默认 `osnet_x0_5_msmt17`）模板内进行，不同模型/预处理的向量不可比。
+
+| 字段 | 类型 | 空 | 约束与说明 |
+| --- | --- | --- | --- |
+| `id` | BIGSERIAL | 否 | 主键 |
+| `profile_id` | BIGINT | 否 | 外键 `person_profiles.id`，`ON DELETE CASCADE` |
+| `slot` | SMALLINT | 否 | 槽位 1–5，`(profile_id, slot)` 唯一 |
+| `feature` | VECTOR(512) | 否 | 该时刻的 512 维特征（服务端逐行 L2 归一化后存） |
+| `captured_at` | TIMESTAMPTZ | 否 | 该模板采样时刻（建档探针 `captured_at`） |
+| `model_version` | TEXT | 否 | 特征模型+预处理标识；变更模型须重建模板 |
+| `created_at` | TIMESTAMPTZ | 否 | 默认 `now()` |
+
+索引 `(model_version, profile_id)`。
 
 ### 3.2 `events` 事件表
 
@@ -75,20 +89,27 @@ erDiagram
 | `started_at` | TIMESTAMPTZ | 是 | 动作开始的绝对时间 |
 | `ended_at` | TIMESTAMPTZ | 是 | 动作结束的绝对时间 |
 | `recording_id` | BIGINT | 否 | 外键 `recordings.id`，非空唯一约束。事件必属一段录像；一段录像至多关联一个事件，由该唯一约束在数据库层保证；录像必有关联事件由上报单事务成对写入保证（见第 5 节）。xlsx 无此列，为关联录像与事件必需的补充列，已确认添加 |
+| `shelf_id` | TEXT | 是 | 事件级权威货架编号（迁移 `007`；`in`/`out` 为 null）。为 null 表示货架未知（仅 `interaction` 可出现） |
+| `levels` | SMALLINT | 是 | 事件级权威层数：`interaction` 为 -1（未知层）或 1–20，`in`/`out` 为 null |
+| `review_reasons` | TEXT[] | 否 | 事件级复核原因枚举数组，枚举 `[level_unknown, shelf_unknown, interaction_uncertain, insufficient_frames]`，默认空数组 |
+
+一致性约束 `events_shelf_consistency`：`interaction` 行 `levels` 非空、`shelf_id` 为 null 时 `levels` 必须为 -1；`in`/`out` 的 `shelf_id`/`levels` 必须为 null、`review_reasons` 必须为空。动作详情行同步双写同一组值；历史行事件级列为空时读面回退首条详情行（见第 6.3 节）。
 
 ### 3.3 `action_details` 动作详情表
 
-仅 `interaction` 事件有行，每事件恰好 5 行，对应 5 张关键帧；`in` / `out` 无行。`shelf_id`、`levels` 在 5 行内取值相同；`image_path` 按帧的时间戳命名（见下方该列说明与第 5 节存储键模板），文件名中的时间戳随帧时间递增，行顺序（按 `id` 升序）即帧序 1–5。
+仅 `interaction` 事件有行，每事件 0–5 行，对应关键帧（不足 5 帧时 `events.review_reasons` 须含 `insufficient_frames`）；`in` / `out` 无行。`shelf_id`、`levels` 在各行内与事件级列双写一致；双版媒体各存一行内两个键，`captured_at` 列存帧绝对时间，行顺序（按 `id` 升序）即帧序。
 
 | 字段 | 类型 | 空 | 约束与说明 |
 | --- | --- | --- | --- |
 | `id` | BIGSERIAL | 否 | 主键 |
 | `event_id` | BIGINT | 否 | 外键 `events.id`，即 xlsx“动作ID（非空、FK）” |
 | `shelf_id` | TEXT | 是 | 货架编号（无货架主表，纯文本） |
-| `levels` | SMALLINT | 是 | 检查为空或 1–20 |
-| `image_path` | TEXT | 是 | 关键帧图片的私有存储键，以帧时间戳命名：`action-details/{event_id}/{YYYYMMDDTHHmmssfffZ}.{ext}`。时间戳取该帧 `captured_at`（UTC、毫秒恒为 3 位），如 `action-details/21/20261218T091000000Z.jpg`；帧时间严格递增，故同事件内文件名不重复且可按字典序排序。表内无 `captured_at` 列，帧的绝对时间仅编码在该文件名中，前端要的帧时间由应用层从键名解析（见第 6.2 节），无法解析时为 `null`、不猜测 |
+| `levels` | SMALLINT | 是 | 检查为空或 -1 或 1–20（`interaction` 行为 -1 或 1–20，与事件级列一致） |
+| `image_path` | TEXT | 是 | 原始版关键帧私有存储键：`events/{event_id}/original/keyframes/{帧时间戳}.{ext}`，扩展名按解码格式 `jpg`/`png` |
+| `annotated_image_path` | TEXT | 是 | 标注版关键帧私有存储键：`events/{event_id}/annotated/keyframes/{帧时间戳}.{ext}`（迁移 `007`） |
+| `captured_at` | TIMESTAMPTZ | 是 | 帧绝对时间（迁移 `007`）。读面优先取列值，历史行为空时从文件名时间戳解析（第 6.2 节） |
 
-“恰好 5 行”与“5 行内 shelf_id/levels 相同”由上报事务保证（接口层校验），表上不加延迟约束。
+“0–5 行”与各行 shelf_id/levels 双写一致由上报事务保证（接口层校验），表上不加延迟约束。
 
 ### 3.4 `recordings` 录像表
 
@@ -100,6 +121,7 @@ erDiagram
 | `human_id` | TEXT | 是 | 外键 `person_profiles.human_id` |
 | `action` | TEXT | 是 | 检查为空或 `IN ('in','out','interaction')`，即 xlsx“动作ID” |
 | `file_path` | TEXT | 是 | 视频文件在私有存储中的键。永不原样返回，只返回播放 URL；浏览器直连播放按 MP4(H.264) 假定（见第 1 节），`Content-Type` 由服务端按存储键扩展名给出 |
+| `annotated_file_path` | TEXT | 是 | 标注版视频私有存储键：`events/{event_id}/annotated/videos/{文件名}`（迁移 `007`；事件行建成后回填）。永不原样返回，媒体接口 `?variant=annotated` 读取；缺失时 404 `media_missing`，不回退原始版 |
 
 `human_id` 与 `action` 与其事件行重复保存（xlsx 原样），写入时取同一次上报的同一组值。
 
@@ -190,8 +212,9 @@ erDiagram
 | 对象 | 存储键模板 |
 | --- | --- |
 | 人物截图 | `person-covers/{human_id 的 URL 安全编码}.{ext}` |
-| 录像视频 | `recordings/{recording_id}/source.{ext}` |
-| 关键帧 | `action-details/{event_id}/{帧时间戳}.{ext}`，如 `action-details/21/20261218T091000000Z.jpg` | 帧时间戳为该帧 `captured_at` 的 UTC 紧凑格式 `YYYYMMDDTHHmmssfffZ`；`ext` 按解码格式取 `jpg` / `png`。客户端帧文件名不进入存储键。入库时由 `timestamp_file_stem` 把毫秒截断到 3 位（见 `app/validation.py`），故从键名反解析出的帧时间与边缘原始 `captured_at` 最多差 1ms 以内，恒精确到毫秒 |
+| 上报清单留存 | `events/{event_id}/manifest.json`（仅内部审计，无下载路由） |
+| 录像视频（原始版） | `events/{event_id}/original/videos/{客户端文件名}`，文件名形如 `{started}_{ended}.mp4`（时间戳等于清单声明时间） |
+| 关键帧（原始版/标注版） | `events/{event_id}/{original\|annotated}/keyframes/{帧时间戳}.{ext}`（`ext` 按解码格式 `jpg`/`png`）；录像标注版同理存入 `annotated/videos/` |
 
 存储为私有存储，不生成临时公网链接，媒体经后端接口读取。
 
@@ -204,14 +227,14 @@ erDiagram
 | 前端接口 | 用到的表与方式 | 备注 |
 | --- | --- | --- |
 | `GET /events` | `events` 主查（筛选列全在表内）+ `action_details` 关联取 `shelf_id`/`levels`；主键游标分页 | 筛选项与 `FRONTEND_API.md` 3.1 一一对应，未声明参数在接口层 422 |
-| `GET /events/{event_id}` | `events` 单行 + 其 `recordings` 行 + 该事件 5 行 `action_details`（`id` 升序）+ 人物封面可用性 | `in`/`out` 时 `frames=[]`；`human_id` 为 null 时 `person=null` |
-| `GET /person-profiles` | `person_profiles` 主查（不读 `feature`）+ 每人事件派生（最近事件三元组、计数） | 列表按 `person_profiles.id` 倒序游标 |
+| `GET /events/{event_id}` | `events` 单行 + 其 `recordings` 行 + 该事件 0–5 行 `action_details`（`id` 升序）+ 人物封面可用性 | `in`/`out` 时 `frames=[]`；`human_id` 为 null 时 `person=null` |
+| `GET /person-profiles` | `person_profiles` 主查（不读模板向量）+ 每人事件派生（最近事件三元组、计数） | 列表按 `person_profiles.id` 倒序游标 |
 | `GET /person-profiles/{human_id}` | 上一行全字段 + 该人 `events` 按 `id` 倒序前 10 条 | 无事件时派生三元组为 `null`、`event_count=0`、`recent_events=[]` |
 | `GET /home/summary` | `events` 时间窗口分组计数 + 全表最近事件派生 | 窗口由前端按本地日界线换算 UTC 后传参；不传时服务端默认当前 UTC 日（口径在接口层，库内一律 UTC） |
-| `GET /recordings/{recording_id}/media` | `recordings.file_path` 定位私有文件，Range 转发 | `file_path` 为空或文件不在存储中 → 404 `media_missing`；行不存在 → 404 `not_found`，两者须区分 |
-| `GET /events/{event_id}/action-details/{action_detail_id}/media` | 先校验 `action_details.event_id` 与路径参数一致，再读 `image_path` | 不属于该事件 → 404 `not_found`；行在但无文件 → `media_missing` |
+| `GET /recordings/{recording_id}/media` | `recordings.file_path`（`variant=annotated` 时 `annotated_file_path`）定位私有文件，Range 转发；标注版缺失不回退原始版 | `file_path` 为空或文件不在存储中 → 404 `media_missing`；行不存在 → 404 `not_found`，两者须区分 |
+| `GET /events/{event_id}/action-details/{action_detail_id}/media` | 先校验 `action_details.event_id` 与路径参数一致，再读 `image_path`（`variant=annotated` 时 `annotated_image_path`，缺失不回退） | 不属于该事件 → 404 `not_found`；行在但无文件 → `media_missing` |
 | `GET /person-profiles/{human_id}/cover/media` | `person_profiles.cover_path` | 人物不存在 → `not_found`；无封面/文件缺失 → `media_missing` |
-| `POST /agent/chat` | 内部只读工具查 `events`/`recordings`/`action_details`/`person_profiles`（不含 `feature`） | 无状态入口：前端持历史全量传入，服务端不保存；有状态入口与会话接口见 `FRONTEND_API.md` 5.1.1；引用只能引用本轮工具实际查到的行（纪律在应用层，见 `FRONTEND_API.md` 5.3） |
+| `POST /agent/chat` | 内部只读工具查 `events`/`recordings`/`action_details`/`person_profiles`（不含模板向量） | 无状态入口：前端持历史全量传入，服务端不保存；有状态入口与会话接口见 `FRONTEND_API.md` 5.1.1；引用只能引用本轮工具实际查到的行（纪律在应用层，见 `FRONTEND_API.md` 5.3） |
 | `GET /twin/snapshot` | `person_profiles` 全量 + 每人最近 `in`/`out` 派生在场；最近 20 条 interaction；`camera_id` 去重及每编号最近事件 | 在场只是派生标签：最近 `in`→`present`、`out`→`absent`、无 `in`/`out`→`unknown`；无 out 不等于仍在场，文案口径见 `FRONTEND_API.md` 6.1 |
 | `GET /twin/events` | `events` 按 `id > after_id` 升序增量 | `after_id` 缺省 0；前端可见时每 5 秒轮询，隐藏暂停。坐标与入场点是前端静态配置（`FRONTEND_API.md` 6.3），库里只有 `shelf_id`/`levels`/`camera_id` 文本标识 |
 | `POST /parcels/scan-records` | 快递员扫码上报：入库登记单号/取件码/货架/层号（自动建档），出库只报单号；`client_record_id` 幂等 | 写 `parcels`（首次）+`parcel_records`；核心四表不写。见 6.5 |
@@ -225,7 +248,7 @@ erDiagram
 | `duration_ms`（事件/录像） | `(ended_at − started_at)` 的毫秒整数，SQL 可写 `(EXTRACT(EPOCH FROM ended_at - started_at) * 1000)::bigint` | 任一时间为 null 时为 null（减法自动传播） |
 | `offset_seconds` | `(events.started_at − recordings.started_at)` 的秒数，事件详情中挂在 `recording` 对象上 | 任一 `started_at` 为 null 时为 null |
 | `frame_index` | 同事件内按 `action_details.id` 升序的序号 1–5，SQL 窗口函数 `ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY id)` | 恒非空 |
-| `captured_at`（帧时间，派生） | 从帧 `image_path` 文件名时间戳段解析：取最后一个 `/` 之后、第一个 `.` 之前的段，校验 `YYYYMMDDTHHmmssfffZ`（毫秒恒 3 位）后按 UTC 转回 ISO 8601 | 路径为空或时间戳段无法解析时为 null，不猜测 |
+| `captured_at`（帧时间） | 列优先：`action_details.captured_at` 非空取列值；为空（历史行）从 `image_path` 文件名时间戳段解析（最后一个 `/` 之后、第一个 `.` 之前，校验 `YYYYMMDDTHHmmssfffZ` 后转 ISO 8601） | 路径为空且列为空或时间戳段无法解析时为 null，不猜测 |
 | `frame_offset_seconds` | `(captured_at − recordings.started_at)` 的秒数 | `captured_at` 或录像 `started_at` 为 null 时为 null |
 | `cover_available` / `cover_url` | `cover_path` 非空为 true 并拼封面媒体路径，否则 false / null | 恒有布尔值 |
 | `image_available` / `image_url` | `image_path` 非空为 true 并拼关键帧媒体路径，否则 false / null | 恒有布尔值 |
@@ -241,10 +264,10 @@ erDiagram
 
 ### 6.3 主要查询骨架（语义示意，实现以应用层为准）
 
-事件列表的货架层用一行关联取首行（5 行同值，取 `id` 最小行即可）；货架/层数筛选写成同行 `EXISTS`（5 行同值时与「任意一行命中」等价）：
+事件列表货架层以事件级列为准（`events.shelf_id/levels`），事件级为空的历史行回退首条详情行（`COALESCE(e.shelf_id, d.shelf_id)`）；货架/层数筛选对有效值做等值匹配（`levels=-1` 表示未知层）：
 
 ```sql
-SELECT e.*, d.shelf_id, d.levels,
+SELECT e.*, COALESCE(e.shelf_id, d.shelf_id) AS shelf_id, COALESCE(e.levels, d.levels) AS levels,
        (EXTRACT(EPOCH FROM e.ended_at - e.started_at) * 1000)::bigint AS duration_ms
 FROM events e
 LEFT JOIN LATERAL (
@@ -257,8 +280,7 @@ WHERE e.id < :cursor                -- 游标：上页最后一条 id，首页�
   -- AND e.camera_id = :camera_id
   -- AND e.started_at >= :time_from AND e.started_at < :time_to
   -- AND e.recording_id = :recording_id
-  -- AND EXISTS (SELECT 1 FROM action_details f
-  --             WHERE f.event_id = e.id AND f.shelf_id = :shelf_id AND f.levels = :levels)
+  -- AND COALESCE(e.shelf_id, d.shelf_id) = :shelf_id AND COALESCE(e.levels, d.levels) = :levels
 ORDER BY e.id DESC
 LIMIT :limit;
 ```
@@ -303,12 +325,12 @@ LIMIT :limit;
 
 | 能力 | 现状 |
 | --- | --- |
-| 特征精确重复兜底、模型空间（model_name/version、dimensions、feature_sha256） | 无。`vector(512)` 只固定维度；相同特征可建多个 `human_id`，不同模型特征混在同一列由边缘自律 |
+| 特征精确重复兜底、模型空间（model_name/version、dimensions、feature_sha256） | 已由迁移 `006` 落地为 `person_templates.model_version`：向量不再存档案单列，每模板带 `model_version`+`captured_at`，比对只在当前版本内进行；`feature_sha256` 与精确重复兜底仍无，相同特征可建多个 `human_id` |
 | 上报幂等重放（清单摘要比对） | 无业务 ID 入库（事件、录像、帧只有自增 `id`），同一段录像重复上报会产生重复行；边缘断网补传必须避免重复发，或后续评审补业务 ID 列（补列需改核心表，须单独评审，不在本版） |
 | 摄像头、货架主数据与配置版本校验 | 核心四表内无主表。`camera_id`、`shelf_id` 为纯文本，不校验是否存在、是否在配置内；`levels` 只校验 1–20，不校验不超过货架层数。第 8 节有可选辅助主表设计，但不给现有列加外键 |
 | 设备在线/离线、信号、固件、存储容量、分组 | 无此类字段。前端「设备详情」只列编号（事件去重）与最近事件时间（第 8 节辅助表亦刻意不存状态列，见下） |
 | 直播流、云台、语音对讲、抓拍指令 | 无此类字段与接口。实时预览用最新录像回放降级（`FRONTEND_API.md` 4.3） |
-| 多模态复核（`edge_interaction_reviews`） | 暂停 |
+| 多模态复核 | 见 8.4，按事件保存，包裹收敛仍使用原上报值 |
 | 包裹单号与丢失收敛 | 已由迁移 `003` 的 `parcels`/`parcel_records` 实现单号查询与只读收敛（第 3.5–3.6、6.5 节）；候选仅表示窗口内目标货架/层数有过交互的已知人物，不作取件/责任归因，无多模态复核 Tier A 分层。无包裹—事件归属绑定字段，边缘单号扫码绑定事件另行立项 |
 
 ## 8. 辅助表设计（Agent 会话两表已由 004 落地，其余仍延期）
@@ -360,6 +382,21 @@ LIMIT :limit;
 
 启用状态（`add-agent-conversation`）：条件已满足并落地——历史拉取与有状态对话接口见 `FRONTEND_API.md` 5.1.1（`POST /agent/sessions`、`GET /agent/sessions/{id}/messages`、`POST /agent/sessions/{id}/chat` 等）；采用独立有状态端点而非给无状态接口加 `session_id`，`POST /agent/chat` 保持原契约、不落库（双入口并存）；`FRONTEND_API.md` 5.1/7.2 的真源表述已同步修订。
 
+### 8.4 视频分析
+
+迁移 005 将异步任务与结果保存在同一行。`video_analyses.event_id` 是指向 `events.id` 的主外键，删除事件时级联清理。历史事件不回填。核心四表均不新增字段。
+
+| 列 | 用途 |
+| --- | --- |
+| kind、status | description 或 interaction。pending、running、completed、failed |
+| next_attempt_at、attempts、cycle_attempts | 领取时间、累计次数和本轮次数 |
+| worker_id、lease_token、lease_expires_at | 仅 running 持有，过期后旧写入失效 |
+| description、interaction_review、error_code | 成功描述、仅交互成功的 JSONB 复核对象、仅失败的受控错误 |
+| created_at、updated_at、started_at、finished_at | 调度和执行时间，只有终态有完成时间 |
+| model、model_version、prompt_version、policy_version、sampling、duration_ms、request_id、elapsed_ms、input_tokens、output_tokens | 服务商和采样信息、耗时与最近一次调用计量，未提供的数据为空 |
+
+两个部分索引分别覆盖待执行的 (next_attempt_at,event_id) 和运行中的 lease_expires_at。复核结构与回放规则见 [视频分析](VIDEO_ANALYSIS.md)。
+
 ## 9. 迁移顺序
 
 | 顺序 | 迁移 | 内容 |
@@ -368,6 +405,21 @@ LIMIT :limit;
 | 2 | `002_frontend_read_indexes.sql`（本版新增） | 只新增第 4.2 节 5 个前端读路径索引：`CREATE INDEX IF NOT EXISTS`，不改任何字段/约束，不删旧索引 |
 | 3 | `003_parcels.sql`（本版新增） | 新建 `parcels`、`parcel_records` 两张包裹表及流水索引（建表序为满足外键：本体、流水）；不改核心四表任何字段/约束 |
 | 4 | `004_agent_sessions.sql`（已落地） | 新建 `agent_sessions`、`agent_messages` 两表及 `(session_id,id)` 索引（建表序：会话、消息；外键仅存在于两者之间）；不改核心四表任何字段/约束。`cameras`、`shelves` 仍延期（第 8.1/8.2 节） |
+| 5 | `005_video_analyses.sql` | 新增视频分析表及两个调度索引 |
+| 6 | `006_person_templates.sql` | 新建 `person_templates`（每档案 1–5 条、`(profile_id,slot)` 唯一、`(model_version,profile_id)` 索引），删除 `person_profiles.feature` 旧列（模拟数据不回填） |
+| 7 | `007_edge_dual_media.sql` | `recordings` 加 `annotated_file_path`；`events` 加权威 `shelf_id`/`levels`/`review_reasons` 与 `events_shelf_consistency` 约束并回填首条详情值；`action_details` 加 `annotated_image_path`/`captured_at`、层数检查放宽至 -1 或 1–20；新增 `events(shelf_id, levels, started_at)` 索引 |
+
+## 9.5 部署升级与回滚（迁移 006/007）
+
+v0.5 结构变化：迁移 `006` 新建 `person_templates`（每档案 1–5 条 512 维模板，含 `captured_at`/`model_version`，`(profile_id, slot)` 唯一）并删除 `person_profiles.feature` 旧列；迁移 `007` 为 `recordings` 增加 `annotated_file_path`、为 `events` 增加事件级权威 `shelf_id`/`levels`/`review_reasons` 及一致性约束、为 `action_details` 增加 `annotated_image_path`/`captured_at` 并放宽层数至 -1 或 1–20，同时新增 `events(shelf_id, levels, started_at)` 索引。
+
+升级前置（直接替换，无兼容窗口）：
+
+1. 备份数据库与媒体卷；确认目标库仅含模拟数据后清空 `person_profiles`/`person_templates`/`recordings`/`events`/`action_details` 与媒体卷模拟文件（旧单特征不回填）。
+2. 停写新契约流量，应用 006/007（应用启动自动迁移；迁移运行器跳过文件名含 `rollback` 的脚本）。
+3. 回滚窗口内旧代码只读：如需回滚，执行 `007_rollback.sql`（先）与 `006_rollback.sql`（后）并恢复备份；回滚后旧列 `feature` 由槽位 1 模板回填。
+
+已在隔离库完整演练升级与回滚（约束拒绝、重复槽位拒绝、回滚后结构一致）。进程内同机位占用不落库，重启清空。
 
 ## 10. 待确认项
 

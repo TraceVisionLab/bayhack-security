@@ -6,6 +6,19 @@ import uuid
 from pathlib import Path
 
 
+def resolve_media(root: str, key: object) -> Path | None:
+    if not isinstance(key, str) or not key or Path(key).is_absolute():
+        return None
+    try:
+        base = Path(root).resolve()
+        candidate = (base / key).resolve()
+        if candidate.is_relative_to(base) and candidate.is_file():
+            return candidate
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
 def new_staging_dir(media_root: str) -> Path:
     staging = Path(media_root) / ".staging" / uuid.uuid4().hex
     staging.mkdir(parents=True, exist_ok=True)

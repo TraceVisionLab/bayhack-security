@@ -429,6 +429,8 @@ async def lost_search_parcel(request: Request) -> JSONResponse:
                             "candidates": [],
                             "unknown_events": [],
                             "unknown_event_count": 0,
+                            "unknown_level_events": [],
+                            "unknown_level_event_count": 0,
                             "note": _LOST_SEARCH_NOTE,
                             "generated_at": format_timestamp(generated_at),
                         }
@@ -453,11 +455,18 @@ async def lost_search_parcel(request: Request) -> JSONResponse:
                     (window_start, window_end),
                 )
                 published = cur.fetchone()[0]
+                _eff_shelf = (
+                    "COALESCE(e.shelf_id, (SELECT d.shelf_id FROM action_details d "
+                    "WHERE d.event_id = e.id ORDER BY d.id LIMIT 1))"
+                )
+                _eff_levels = (
+                    "COALESCE(e.levels, (SELECT d.levels FROM action_details d "
+                    "WHERE d.event_id = e.id ORDER BY d.id LIMIT 1))"
+                )
                 cur.execute(
                     "SELECT COUNT(DISTINCT e.recording_id) FROM events e "
-                    "WHERE e.action = 'interaction' AND e.started_at IS NULL AND EXISTS ("
-                    "SELECT 1 FROM action_details d WHERE d.event_id = e.id "
-                    "AND d.shelf_id = %s AND d.levels = %s)",
+                    "WHERE e.action = 'interaction' AND e.started_at IS NULL "
+                    f"AND {_eff_shelf} = %s AND {_eff_levels} = %s",
                     (anchor_shelf, anchor_levels),
                 )
                 uncovered = cur.fetchone()[0]
@@ -466,12 +475,20 @@ async def lost_search_parcel(request: Request) -> JSONResponse:
                     "SELECT e.id, e.human_id, e.recording_id, e.camera_id, e.started_at, p.cover_path "
                     "FROM events e LEFT JOIN person_profiles p ON p.human_id = e.human_id "
                     "WHERE e.action = 'interaction' AND e.started_at >= %s AND e.started_at < %s "
-                    "AND EXISTS (SELECT 1 FROM action_details d WHERE d.event_id = e.id "
-                    "AND d.shelf_id = %s AND d.levels = %s) "
+                    f"AND {_eff_shelf} = %s AND {_eff_levels} = %s "
                     "ORDER BY e.started_at ASC, e.id ASC",
                     (window_start, window_end, anchor_shelf, anchor_levels),
                 )
                 matched_rows = cur.fetchall()
+                cur.execute(
+                    "SELECT e.id, e.human_id, e.recording_id, e.camera_id, e.started_at "
+                    "FROM events e "
+                    "WHERE e.action = 'interaction' AND e.started_at >= %s AND e.started_at < %s "
+                    f"AND {_eff_shelf} = %s AND {_eff_levels} = -1 "
+                    "ORDER BY e.started_at ASC, e.id ASC",
+                    (window_start, window_end, anchor_shelf),
+                )
+                unknown_level_rows = cur.fetchall()
     except ApiError:
         raise
     except psycopg.Error:
@@ -520,10 +537,23 @@ async def lost_search_parcel(request: Request) -> JSONResponse:
         del candidate["_last_dt"]
 
     unknown_count = len(unknown_internal)
+    unknown_level_events = [
+        {
+            "event_id": r[0],
+            "human_id": r[1],
+            "recording_id": r[2],
+            "camera_id": r[3],
+            "started_at": format_timestamp(r[4]),
+        }
+        for r in unknown_level_rows
+    ]
+    unknown_level_count = len(unknown_level_events)
     if candidates:
         conclusion = "candidates_found"
     elif unknown_count > 0:
         conclusion = "only_unknown_events"
+    elif unknown_level_count > 0:
+        conclusion = "only_unknown_level_events"
     else:
         conclusion = "no_candidates_in_coverage"
 
@@ -548,6 +578,8 @@ async def lost_search_parcel(request: Request) -> JSONResponse:
             "candidates": candidates,
             "unknown_events": unknown_internal if include_unknown else [],
             "unknown_event_count": unknown_count,
+            "unknown_level_events": unknown_level_events,
+            "unknown_level_event_count": unknown_level_count,
             "note": _LOST_SEARCH_NOTE,
             "generated_at": format_timestamp(generated_at),
         }

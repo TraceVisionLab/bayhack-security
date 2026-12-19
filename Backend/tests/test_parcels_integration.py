@@ -44,11 +44,10 @@ def _insert_person(pool, human_id: str, index: int, cover: bool = False) -> None
         with conn.transaction():
             with conn.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO person_profiles (human_id, feature, cover_path, first_seen_at) "
-                    "VALUES (%s, %s::vector, %s, %s)",
+                    "INSERT INTO person_profiles (human_id, cover_path, first_seen_at) "
+                    "VALUES (%s, %s, %s)",
                     (
                         human_id,
-                        feature_to_pgvector(vec),
                         f"person-covers/{human_id}.jpg" if cover else None,
                         _dt("2026-12-17T08:00:00Z"),
                     ),
@@ -68,10 +67,18 @@ def _insert_event(pool, human_id, action, started, shelf_id=None, levels=None):
                     (rec_started, rec_ended, human_id, action, "recordings/x/source.mp4"),
                 )
                 recording_id = cur.fetchone()[0]
+                if action == "interaction":
+                    eff_shelf, eff_levels = shelf_id, (levels if levels is not None else -1)
+                    eff_reasons = ["level_unknown"] if eff_levels == -1 else []
+                    if eff_shelf is None:
+                        eff_reasons = ["shelf_unknown", "level_unknown"]
+                        eff_levels = -1
+                else:
+                    eff_shelf, eff_levels, eff_reasons = None, None, []
                 cur.execute(
-                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id) "
-                    "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-                    (human_id, action, "shelf-cam-1", started, ended, recording_id),
+                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id, shelf_id, levels, review_reasons) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::text[]) RETURNING id",
+                    (human_id, action, "shelf-cam-1", started, ended, recording_id, eff_shelf, eff_levels, eff_reasons),
                 )
                 event_id = cur.fetchone()[0]
                 if action == "interaction":
@@ -84,6 +91,19 @@ def _insert_event(pool, human_id, action, started, shelf_id=None, levels=None):
                             (event_id, shelf_id, levels, f"action-details/{event_id}/{stamp}.jpg"),
                         )
     return event_id
+
+
+def _published_count(pool, start: datetime, end: datetime) -> int:
+    # Coverage is global across the shared integration database, so callers
+    # compare deltas rather than assuming an empty time window.
+    with pool.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(DISTINCT recording_id) FROM events "
+                "WHERE action = 'interaction' AND started_at >= %s AND started_at < %s",
+                (start, end),
+            )
+            return cur.fetchone()[0]
 
 
 def _table_counts(pool) -> dict:
@@ -202,27 +222,34 @@ def test_lost_search_branches_and_truncation(client_and_pool):
         _insert_person(pool, human_id, idx, cover=(label == "a"))
 
     parcel_no = _parcel_no()
+    shelf_id = f"E3-{suffix}"
+    other_shelf_id = f"E4-{suffix}"
+    full_start = _dt("2026-12-18T09:00:00Z")
+    full_end = _dt("2026-12-18T12:00:00Z")
+    truncated_end = _dt("2026-12-18T09:45:00Z")
+    baseline_published_full = _published_count(pool, full_start, full_end)
+    baseline_published_truncated = _published_count(pool, full_start, truncated_end)
     scan = {
         "client_record_id": f"scan-{suffix}-anchor",
         "parcel_no": parcel_no,
         "record_type": "inbound",
         "pickup_code": "8-3-1024",
-        "shelf_id": "E3",
+        "shelf_id": shelf_id,
         "levels": 3,
         "occurred_at": "2026-12-18T09:00:00.000Z",
     }
     resp = client.post("/api/v1/parcels/scan-records", json=scan)
     assert resp.status_code == 201, resp.text
 
-    _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T08:55:00Z"), "E3", 3)
-    _insert_event(pool, humans["b"], "interaction", _dt("2026-12-18T09:08:00Z"), "E3", 2)
-    e_b = _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T09:10:00Z"), "E3", 3)
-    _insert_event(pool, humans["e"], "interaction", _dt("2026-12-18T09:15:00Z"), "E4", 3)
+    _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T08:55:00Z"), shelf_id, 3)
+    _insert_event(pool, humans["b"], "interaction", _dt("2026-12-18T09:08:00Z"), shelf_id, 2)
+    e_b = _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T09:10:00Z"), shelf_id, 3)
+    _insert_event(pool, humans["e"], "interaction", _dt("2026-12-18T09:15:00Z"), other_shelf_id, 3)
     _insert_event(pool, humans["f"], "in", _dt("2026-12-18T09:18:00Z"))
-    e_e = _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T09:30:00Z"), "E3", 3)
-    e_f = _insert_event(pool, None, "interaction", _dt("2026-12-18T09:35:00Z"), "E3", 3)
-    _insert_event(pool, humans["d"], "interaction", None, "E3", 3)
-    e_h = _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T10:00:00Z"), "E3", 3)
+    e_e = _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T09:30:00Z"), shelf_id, 3)
+    e_f = _insert_event(pool, None, "interaction", _dt("2026-12-18T09:35:00Z"), shelf_id, 3)
+    _insert_event(pool, humans["d"], "interaction", None, shelf_id, 3)
+    e_h = _insert_event(pool, humans["a"], "interaction", _dt("2026-12-18T10:00:00Z"), shelf_id, 3)
 
     before = _table_counts(pool)
 
@@ -233,13 +260,13 @@ def test_lost_search_branches_and_truncation(client_and_pool):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["conclusion"] == "candidates_found"
-    assert body["anchor"]["shelf_id"] == "E3" and body["anchor"]["levels"] == 3
+    assert body["anchor"]["shelf_id"] == shelf_id and body["anchor"]["levels"] == 3
     assert body["window"]["window_source"] == "derived"
     assert body["window"]["window_start"] == "2026-12-18T09:00:00.000Z"
     assert body["window"]["window_end"] == "2026-12-18T12:00:00.000Z"
     assert body["anchor_outbound_at"] is None
     assert body["coverage"] == {
-        "published_recording_count": 6,
+        "published_recording_count": baseline_published_full + 6,
         "uncovered_recording_count": 1,
         "matched_event_count": 4,
     }
@@ -311,7 +338,7 @@ def test_lost_search_branches_and_truncation(client_and_pool):
     assert body["window"]["window_end"] == "2026-12-18T09:45:00.000Z"
     assert body["anchor_outbound_at"] == "2026-12-18T09:45:00.000Z"
     assert body["coverage"]["matched_event_count"] == 3
-    assert body["coverage"]["published_recording_count"] == 5
+    assert body["coverage"]["published_recording_count"] == baseline_published_truncated + 5
     assert body["coverage"]["uncovered_recording_count"] == 1
     assert body["candidates"][0]["event_ids"] == [e_b, e_e]
 
@@ -348,10 +375,10 @@ def test_never_inbound_and_core_schema_unchanged(client_and_pool):
                     )
 
     expected_columns = {
-        "person_profiles": {"id", "human_id", "feature", "cover_path", "first_seen_at"},
-        "recordings": {"id", "started_at", "ended_at", "human_id", "action", "file_path"},
-        "events": {"id", "human_id", "action", "camera_id", "started_at", "ended_at", "recording_id"},
-        "action_details": {"id", "event_id", "shelf_id", "levels", "image_path"},
+        "person_profiles": {"id", "human_id", "cover_path", "first_seen_at"},
+        "recordings": {"id", "started_at", "ended_at", "human_id", "action", "file_path", "annotated_file_path"},
+        "events": {"id", "human_id", "action", "camera_id", "started_at", "ended_at", "recording_id", "shelf_id", "levels", "review_reasons"},
+        "action_details": {"id", "event_id", "shelf_id", "levels", "image_path", "annotated_image_path", "captured_at"},
     }
     with pool.connection() as conn:
         with conn.cursor() as cur:

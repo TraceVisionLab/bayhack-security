@@ -51,7 +51,7 @@ def ensure_database(settings: Settings) -> None:
 
 def run_migrations(settings: Settings) -> None:
     migrations_dir = Path(settings.migrations_dir)
-    files = sorted(migrations_dir.glob("*.sql"))
+    files = [p for p in sorted(migrations_dir.glob("*.sql")) if "rollback" not in p.name]
     with psycopg.connect(settings.conninfo(), connect_timeout=5) as conn:
         with conn.cursor() as cur:
             cur.execute(MIGRATION_TABLE_DDL)

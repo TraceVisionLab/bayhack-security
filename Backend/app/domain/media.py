@@ -15,8 +15,8 @@ def _invalid_media(message: str) -> ApiError:
     return ApiError(422, "invalid_media", message)
 
 
-def validate_image(data: bytes) -> str:
-    """Return file extension (jpg/png) after real decode validation."""
+def validate_image_info(data: bytes) -> tuple[str, int, int]:
+    """Return (extension, width, height) after real decode validation."""
     try:
         with Image.open(io.BytesIO(data)) as image:
             detected = image.format
@@ -31,7 +31,6 @@ def validate_image(data: bytes) -> str:
         raise
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
         raise _invalid_media("image cannot be decoded") from None
-    # verify() leaves the image unusable; reopen to check dimensions.
     try:
         with Image.open(io.BytesIO(data)) as image:
             width, height = image.size
@@ -41,11 +40,16 @@ def validate_image(data: bytes) -> str:
         raise _invalid_media("image cannot be decoded") from None
     if width <= 0 or height <= 0:
         raise _invalid_media("image dimensions must be positive")
-    return "jpg" if detected == "JPEG" else "png"
+    return ("jpg" if detected == "JPEG" else "png"), width, height
 
 
-def probe_video(data: bytes, original_name: str = "") -> str:
-    """Return a safe file extension for a probeable video."""
+def validate_image(data: bytes) -> str:
+    """Return file extension (jpg/png) after real decode validation."""
+    return validate_image_info(data)[0]
+
+
+def probe_video_info(data: bytes, original_name: str = "") -> tuple[str, float]:
+    """Return (safe extension, duration seconds) for a probeable video."""
     tmp_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".bin") as tmp:
@@ -80,15 +84,15 @@ def probe_video(data: bytes, original_name: str = "") -> str:
             raise _invalid_media("video duration must be positive")
         format_name = str(fmt.get("format_name") or "").lower()
         if "matroska" in format_name or "webm" in format_name:
-            return "mkv" if "matroska" in format_name else "webm"
-        if "mpegts" in format_name:
-            return "ts"
-        if "mov" in format_name or "mp4" in format_name:
-            return "mp4"
-        suffix = os.path.splitext(original_name)[1].lower().lstrip(".")
-        if suffix.isalnum() and 1 <= len(suffix) <= 10:
-            return suffix
-        return "bin"
+            ext = "mkv" if "matroska" in format_name else "webm"
+        elif "mpegts" in format_name:
+            ext = "ts"
+        elif "mov" in format_name or "mp4" in format_name:
+            ext = "mp4"
+        else:
+            suffix = os.path.splitext(original_name)[1].lower().lstrip(".")
+            ext = suffix if suffix.isalnum() and 1 <= len(suffix) <= 10 else "bin"
+        return ext, duration
     except ApiError:
         raise
     except FileNotFoundError:
@@ -101,6 +105,11 @@ def probe_video(data: bytes, original_name: str = "") -> str:
                 os.unlink(tmp_path)
             except OSError:
                 pass
+
+
+def probe_video(data: bytes, original_name: str = "") -> str:
+    """Return a safe file extension for a probeable video."""
+    return probe_video_info(data, original_name)[0]
 
 
 def validate_safe_basename(name: object, field: str = "file_name") -> str:

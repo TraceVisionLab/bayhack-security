@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 
 from app.core.errors import ApiError
-from app.domain.media import validate_image, validate_safe_basename
+from app.domain.media import validate_image, validate_image_info, validate_safe_basename
 
 
 def _image_bytes(fmt: str) -> bytes:
@@ -38,3 +38,9 @@ def test_safe_basename_rules():
         with pytest.raises(ApiError) as exc:
             validate_safe_basename(bad)
         assert exc.value.code == "invalid_filename"
+
+
+def test_validate_image_info_returns_dimensions():
+    buf = io.BytesIO()
+    Image.new("RGB", (12, 7)).save(buf, format="PNG")
+    assert validate_image_info(buf.getvalue()) == ("png", 12, 7)

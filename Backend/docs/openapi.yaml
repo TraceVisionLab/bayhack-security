@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: BayHack Security Backend API
-  version: 0.3.0-draft
+  version: 0.5.0
   description: |
-    人物建档、人物存在性判断与事件上报。依据 bayhack_table.xlsx 与 DATABASE_DESIGN.md。
-    字段说明与业务规则以 API_DESIGN.md 为准。
+    人物建档、人物存在性判断与事件上报（v0.5 直接替换 v0.4）。字段说明以 docs/EDGE_API.md 与 API_DESIGN.md 为准。
     MVP 不鉴权；存在性判断会返回命中的 human_id，禁止在未鉴权时暴露到公网。
+    本期不支持 Idempotency-Key：响应丢失先对账再重传。
 servers:
   - url: /api/v1
 tags:
@@ -13,13 +13,15 @@ tags:
     description: 人物建档与存在性判断
   - name: edge
     description: 边缘事件上报
+  - name: media
+    description: 录像与关键帧媒体读取（variant 区分原始版/标注版）
 paths:
   /person-profiles:
     post:
       tags: [person-profiles]
       operationId: createPersonProfile
       summary: 人物建档
-      description: 保存 512 维特征与可选代表截图。human_id 已存在时返回 409，不做特征重复兜底。
+      description: 保存 1–5 行 512 维特征模板与可选代表截图。服务端生成 human_id（H{id}）；action 必须 in；不做重复建档拦截。
       requestBody:
         required: true
         content:
@@ -46,8 +48,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PersonProfileCreateResult'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -60,10 +60,10 @@ paths:
       operationId: checkPersonProfileExists
       summary: 判断是否存在相似人物档案
       description: |
-        按余弦相似度与全部人物档案逐一计算，取最大值。
-        最大值达到阈值时 exists 为 true 并返回命中的 human_id；
-        未达到阈值时 exists 为 false、human_id 为 null，但 similarity 仍为已算出的最大值；
-        档案表为空时 similarity 为 null。
+        服务端多模板余弦比对：每探针行对每档案取模板 top-3 均值，档案行分为各探针行分的中位数，仅当前 model_version 模板参与。
+        门口（in/out）与货架（interaction，须带 peers）使用各自阈值，可用请求 thresholds 按动作覆盖。
+        decision=matched 时 exists=true 并返回 human_id；no_match 时 exists=false，门口 similarity 为最佳档案分（空库 null）、货架为 null；
+        ambiguous/insufficient_support 时 exists=false。枚举与评分细则见 docs/EDGE_API.md。
       requestBody:
         required: true
         content:
@@ -89,23 +89,25 @@ paths:
       operationId: uploadEdgeRecording
       summary: 上报一段录像、一个事件与动作详情
       description: |
-        files 按文件名与 manifest 对应：视频对应 recording.file_name，
-        关键帧对应 action_detail.images[].file_name，文件集合必须与清单完全一致。
-        仅 interaction 必填 action_detail，且必须有恰好 5 张图片；
-        in 与 out 时 action_detail 必须缺省或为 null。
-        image_path 按每帧 captured_at 生成时间戳存储键。
-        本版无业务 ID 入库与幂等比较，重复上报会产生重复行。
+        original_files 与 annotated_files 两组各按文件名与 manifest 对应：视频对应 recording.file_name，
+        关键帧对应 action_detail.images[].file_name，同名跨组配对；组内文件集须与清单完全一致。
+        仅 interaction 必填 action_detail，0–5 帧；in/out 不得携带 action_detail。
+        本版无幂等：重复上报会产生重复行，响应丢失先对账禁止盲重传。
+        开启视频分析后每个新事件创建一条异步任务。
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
               type: object
-              required: [manifest, files]
+              required: [manifest, original_files, annotated_files]
               properties:
                 manifest:
                   $ref: '#/components/schemas/EdgeManifest'
-                files:
+                original_files:
+                  type: array
+                  items: {type: string, format: binary}
+                annotated_files:
                   type: array
                   items: {type: string, format: binary}
             encoding:
@@ -125,6 +127,86 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /recordings/{recording_id}/media:
+    get:
+      tags: [media]
+      operationId: getRecordingMedia
+      summary: 读取录像视频
+      description: variant=original（缺省）读原始版，variant=annotated 读标注版；标注版缺失返回 404 media_missing，不回退原始版。支持 HEAD 与 Range。
+      parameters:
+        - name: recording_id
+          in: path
+          required: true
+          schema: {type: integer}
+        - name: variant
+          in: query
+          required: false
+          schema: {type: string, enum: [original, annotated], default: original}
+      responses:
+        '200': {description: 媒体内容（video/mp4）}
+        '404': {description: 录像行不存在（not_found）或媒体缺失（media_missing）}
+        '422': {description: variant 非法（invalid_variant）}
+    head:
+      tags: [media]
+      operationId: headRecordingMedia
+      summary: 探测录像视频元信息
+      parameters:
+        - name: recording_id
+          in: path
+          required: true
+          schema: {type: integer}
+        - name: variant
+          in: query
+          required: false
+          schema: {type: string, enum: [original, annotated], default: original}
+      responses:
+        '200': {description: 元信息}
+        '404': {description: 录像行不存在或媒体缺失}
+        '422': {description: variant 非法}
+  /events/{event_id}/action-details/{action_detail_id}/media:
+    get:
+      tags: [media]
+      operationId: getActionDetailMedia
+      summary: 读取关键帧图片
+      description: variant=original（缺省）读原始版，variant=annotated 读标注版；标注版缺失返回 404 media_missing，不回退原始版。支持 HEAD 与 Range。
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema: {type: integer}
+        - name: action_detail_id
+          in: path
+          required: true
+          schema: {type: integer}
+        - name: variant
+          in: query
+          required: false
+          schema: {type: string, enum: [original, annotated], default: original}
+      responses:
+        '200': {description: 媒体内容（image/jpeg 或 image/png）}
+        '404': {description: 帧行不存在（not_found）或媒体缺失（media_missing）}
+        '422': {description: variant 非法（invalid_variant）}
+    head:
+      tags: [media]
+      operationId: headActionDetailMedia
+      summary: 探测关键帧图片元信息
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema: {type: integer}
+        - name: action_detail_id
+          in: path
+          required: true
+          schema: {type: integer}
+        - name: variant
+          in: query
+          required: false
+          schema: {type: string, enum: [original, annotated], default: original}
+      responses:
+        '200': {description: 元信息}
+        '404': {description: 帧行不存在或媒体缺失}
+        '422': {description: variant 非法}
 components:
   responses:
     Conflict:
@@ -183,22 +265,32 @@ components:
               reason: {type: string}
     PersonProfileCreate:
       type: object
-      required: [human_id, feature, first_seen_at]
+      required: [camera_id, action, started_at, ended_at, captured_at, features, first_seen_at]
       additionalProperties: false
       properties:
-        human_id:
-          type: string
-          minLength: 1
-          maxLength: 100
-          description: 边缘生成的唯一字符串
-        feature:
+        camera_id: {type: string, minLength: 1, maxLength: 100, description: 后端随机唯一字符串，仅格式校验}
+        action: {type: string, enum: [in], description: 建档固定 in}
+        started_at: {$ref: '#/components/schemas/Timestamp'}
+        ended_at: {$ref: '#/components/schemas/Timestamp'}
+        captured_at:
           type: array
-          minItems: 512
-          maxItems: 512
-          items: {type: number}
-          description: 恰好 512 个数，有限且不全为零
+          minItems: 1
+          maxItems: 5
+          items: {$ref: '#/components/schemas/Timestamp'}
+          description: 严格递增，落在窗口内，与 features 等长
+        features:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: array
+            minItems: 512
+            maxItems: 512
+            items: {type: number}
+          description: 每行恰好 512 个有限非零数，服务端逐行 L2 归一化
         first_seen_at:
           $ref: '#/components/schemas/Timestamp'
+          description: 必须落在窗口内
     PersonProfileCreateResult:
       type: object
       required: [id, human_id, first_seen_at, cover_available]
@@ -210,39 +302,61 @@ components:
         cover_available: {type: boolean}
     PersonExistenceCheckRequest:
       type: object
-      required: [feature, similarity_threshold]
+      required: [camera_id, action, started_at, ended_at, captured_at, features]
       additionalProperties: false
       properties:
-        feature:
+        camera_id: {type: string, minLength: 1, maxLength: 100, description: 后端随机唯一字符串，仅格式校验}
+        action: {type: string, enum: [in, out, interaction]}
+        started_at: {$ref: '#/components/schemas/Timestamp'}
+        ended_at: {$ref: '#/components/schemas/Timestamp'}
+        captured_at:
           type: array
-          minItems: 512
-          maxItems: 512
-          items: {type: number}
-          description: 探针特征，恰好 512 个数，有限且不全为零
-        similarity_threshold:
-          type: number
-          minimum: -1
-          maximum: 1
-          description: 余弦相似度阈值，范围 -1 到 1（含两端）
+          minItems: 1
+          maxItems: 5
+          items: {$ref: '#/components/schemas/Timestamp'}
+        features:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: array
+            minItems: 512
+            maxItems: 512
+            items: {type: number}
+        peers:
+          type: array
+          maxItems: 7
+          items:
+            type: array
+            items:
+              anyOf:
+                - type: array
+                  minItems: 512
+                  maxItems: 512
+                  items: {type: number}
+                - type: 'null'
+          description: interaction 必填，in/out 禁止；每条与 captured_at 等长
+        thresholds:
+          type: object
+          description: '按动作覆盖；门口字段 best_score/no_match_below/margin/support_score/min_support_frames；货架字段 match_score/margin/hold_score/min_bound_observations/min_coverage'
+          additionalProperties: true
     PersonExistenceCheckResponse:
       type: object
-      required: [exists, human_id, similarity, similarity_threshold, metric]
+      required: [exists, human_id, similarity, metric, decision]
       properties:
-        exists:
-          type: boolean
-          description: 最大余弦相似度达到阈值时为 true
+        exists: {type: boolean, description: 仅 matched 时为 true}
         human_id:
           type: [string, 'null']
-          description: 命中档案的 human_id，未命中时为 null
+          description: 命中档案；非 matched 时为 null
         similarity:
           type: [number, 'null']
-          description: 与全部档案比较得到的最高余弦相似度；档案表为空时为 null
-        similarity_threshold:
-          type: number
+          description: 门口为最佳中位分（空库 null）；货架非 matched 恒 null
         metric:
           type: string
           enum: [cosine]
-          description: 本版固定为余弦相似度
+        decision:
+          type: string
+          enum: [matched, no_match, ambiguous, insufficient_support]
     EdgeRecordingManifest:
       type: object
       required: [started_at, ended_at, file_name]
@@ -253,7 +367,7 @@ components:
         ended_at:
           $ref: '#/components/schemas/Timestamp'
           description: 必须晚于 started_at
-        file_name: {type: string, maxLength: 255}
+        file_name: {type: string, maxLength: 255, pattern: '^\d{8}T\d{9}Z_\d{8}T\d{9}Z\.mp4$', description: 时间戳分别等于 started_at/ended_at}
     EdgeEventManifest:
       type: object
       required: [human_id, action, camera_id, started_at, ended_at]
@@ -275,27 +389,34 @@ components:
       required: [file_name, captured_at]
       additionalProperties: false
       properties:
-        file_name: {type: string, maxLength: 255}
+        file_name: {type: string, maxLength: 255, pattern: '^\d{8}T\d{9}Z\.(jpg|png)$', description: 时间戳等于 captured_at}
         captured_at:
           $ref: '#/components/schemas/Timestamp'
           description: 该帧的绝对时间，须在录像窗口内且严格递增
     EdgeActionDetailManifest:
       type: object
-      required: [shelf_id, levels, images]
+      required: [shelf_id, levels, review_reasons, images]
       additionalProperties: false
       properties:
-        shelf_id: {type: string, minLength: 1, maxLength: 100}
+        shelf_id:
+          anyOf:
+            - {type: string, minLength: 1, maxLength: 100}
+            - type: 'null'
+          description: null 时 levels 必须 -1 且原因含 shelf_unknown
         levels:
           type: integer
-          minimum: 1
-          maximum: 20
-          description: 自下而上 1 到 20
+          enum: [-1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+          description: -1 未知层或 1–20
+        review_reasons:
+          type: array
+          items: {type: string, enum: [level_unknown, shelf_unknown, interaction_uncertain, insufficient_frames]}
+          description: 必填；-1 须含 level_unknown，帧<5 须含 insufficient_frames，正常为 []
         images:
           type: array
-          minItems: 5
+          minItems: 0
           maxItems: 5
           items: {$ref: '#/components/schemas/EdgeActionImageManifest'}
-          description: 恰好 5 项，数组顺序即帧序 1 到 5
+          description: 按实际采样帧数，时间递增且落在录像窗口内
     EdgeManifest:
       type: object
       required: [recording, event]

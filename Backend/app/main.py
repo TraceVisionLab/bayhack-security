@@ -11,6 +11,7 @@ from .agent.runtime import DeepSeekHarnessRuntime
 from .core.config import Settings
 from .core.db import create_pool, wait_for_database_and_migrate
 from .core.errors import RequestIdMiddleware, install_error_handlers
+from .domain.reid import OccupancyRegistry
 from .routes.events import router as events_router
 from .routes.frontend import router as frontend_router
 from .routes.media import router as media_router
@@ -32,6 +33,7 @@ def create_app(
         app.state.agent_runtime = agent_runtime or DeepSeekHarnessRuntime(resolved)
         app.state.agent_active_sessions = set()
         app.state.agent_active_lock = threading.Lock()
+        app.state.reid_occupancy = OccupancyRegistry(ttl_seconds=resolved.occupancy_ttl_seconds)
         if resolved.run_migrations:
             wait_for_database_and_migrate(resolved)
             app.state.pool = create_pool(resolved)
@@ -48,6 +50,7 @@ def create_app(
     app.state.agent_runtime = agent_runtime or DeepSeekHarnessRuntime(resolved)
     app.state.agent_active_sessions = set()
     app.state.agent_active_lock = threading.Lock()
+    app.state.reid_occupancy = OccupancyRegistry(ttl_seconds=resolved.occupancy_ttl_seconds)
     app.add_middleware(RequestIdMiddleware)
     install_error_handlers(app)
     app.include_router(media_router)

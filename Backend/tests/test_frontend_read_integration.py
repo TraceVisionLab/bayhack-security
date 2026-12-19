@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from app.main import app
 from app.domain.validation import feature_to_pgvector, timestamp_file_stem
@@ -33,17 +34,14 @@ def client_and_pool():
 
 
 def _insert_person(pool, human_id: str, cover: bool = False) -> None:
-    vec = [0.0] * 512
-    vec[3] = 1.0
     with pool.connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO person_profiles (human_id, feature, cover_path, first_seen_at) "
-                    "VALUES (%s, %s::vector, %s, %s)",
+                    "INSERT INTO person_profiles (human_id, cover_path, first_seen_at) "
+                    "VALUES (%s, %s, %s)",
                     (
                         human_id,
-                        feature_to_pgvector(vec),
                         f"person-covers/{human_id}.jpg" if cover else None,
                         _dt("2026-12-17T08:00:00Z"),
                     ),
@@ -75,19 +73,35 @@ def _insert_event(
                     (rec_started, rec_ended, human_id, action, recording_file),
                 )
                 recording_id = cur.fetchone()[0]
-                cur.execute(
-                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id) "
-                    "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-                    (human_id, action, camera_id, started, ended, recording_id),
-                )
-                event_id = cur.fetchone()[0]
-                detail_ids = []
                 if detail_rows is not None:
                     rows = detail_rows
                 elif action == "interaction":
                     rows = [{"shelf_id": shelf_id, "levels": levels}] * 5
                 else:
                     rows = []
+                if action == "interaction":
+                    eff_shelf = rows[0].get("shelf_id") if rows else shelf_id
+                    eff_levels = rows[0].get("levels") if rows else levels
+                    if eff_levels is None:
+                        eff_levels = -1
+                    eff_reasons = []
+                    if eff_levels == -1:
+                        eff_reasons.append("level_unknown")
+                    if eff_shelf is None:
+                        eff_shelf = None
+                        eff_reasons.append("shelf_unknown")
+                        eff_levels = -1
+                    if len(rows) < 5:
+                        eff_reasons.append("insufficient_frames")
+                else:
+                    eff_shelf, eff_levels, eff_reasons = None, None, []
+                cur.execute(
+                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id, shelf_id, levels, review_reasons) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::text[]) RETURNING id",
+                    (human_id, action, camera_id, started, ended, recording_id, eff_shelf, eff_levels, eff_reasons),
+                )
+                event_id = cur.fetchone()[0]
+                detail_ids = []
                 base = started if started is not None else _dt("2026-12-18T09:00:00Z")
                 for i, row in enumerate(rows):
                     image_path = row.get("image_path")
@@ -205,7 +219,8 @@ def test_shelf_and_levels_must_match_same_row(client_and_pool):
 
     assert ids({"human_id": human_id, "shelf_id": shelf_a, "levels": 3}) == []
     assert ids({"human_id": human_id, "shelf_id": shelf_a, "levels": 4}) == [ev["event_id"]]
-    assert ids({"human_id": human_id, "levels": 3}) == [ev["event_id"]]
+    # Event-level shelf/levels are authoritative; the second detail row (B/3) does not leak.
+    assert ids({"human_id": human_id, "levels": 3}) == []
     # List item takes the first detail row (id smallest).
     item = client.get("/api/v1/events", params={"human_id": human_id}).json()["items"][0]
     assert item["shelf_id"] == shelf_a and item["levels"] == 4
@@ -255,6 +270,67 @@ def test_event_detail_interaction(client_and_pool):
         "cover_url": f"/api/v1/person-profiles/{quote(human_id, safe='')}/cover/media",
     }
     assert rec_file not in resp.text and f"person-covers/{human_id}.jpg" not in resp.text
+
+
+@pytest.mark.parametrize("verdict", ["consistent", "inconsistent", "inconclusive", None])
+def test_video_analysis_read_only(client_and_pool, verdict):
+    client, pool = client_and_pool
+    ev = _insert_event(pool, None, "interaction" if verdict else "out", _dt("2026-12-18T09:10:00Z"),
+                       shelf_id="E3", levels=3)
+    event_id = ev["event_id"]
+    url = f"/api/v1/events/{event_id}"
+    original = client.get(url).json()
+    assert original["video_analysis"] is None
+    with pool.connection() as db:
+        db.execute("INSERT INTO video_analyses(event_id,kind,model) VALUES (%s,%s,'internal-only')",
+                   (event_id, "interaction" if verdict else "description"))
+    for status, change in [
+        ("pending", None),
+        ("running", "status='running',worker_id='private',lease_token=gen_random_uuid(),lease_expires_at=now()"),
+        ("failed", "status='failed',worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,"
+                   "error_code='model_timeout',finished_at=now()"),
+    ]:
+        if change:
+            with pool.connection() as db:
+                db.execute(f"UPDATE video_analyses SET {change} WHERE event_id=%s", (event_id,))
+        analysis = client.get(url).json()["video_analysis"]
+        assert analysis["status"] == status
+        assert analysis["description"] is analysis["interaction_review"] is None
+        assert bool(analysis["finished_at"]) == (status == "failed")
+        assert analysis["error_code"] == ("model_timeout" if status == "failed" else None)
+
+    level = {"inconsistent": 2, "consistent": 3}.get(verdict)
+    review = {
+        "verdict": verdict, "private": "internal-only",
+        "observed": {"contact": "yes", "shelf_id": "E3", "levels": level, "start_ms": 0, "end_ms": 500},
+        "checks": {k: {"verdict": verdict if k == "levels" else "consistent", "reason": "核对依据"}
+                   for k in ("action", "time_window", "shelf_id", "levels")},
+        "evidence": [{"start_ms": 0, "end_ms": 500, "note": "接触货架", "frame_indices": []}],
+    }
+    with pool.connection() as db:
+        db.execute("UPDATE video_analyses SET status='completed',description='视频描述',"
+                   "interaction_review=%s,error_code=NULL WHERE event_id=%s",
+                   (Jsonb(review) if verdict else None, event_id))
+        query = "SELECT * FROM video_analyses WHERE event_id=%s"
+        before = db.execute(query, (event_id,)).fetchone()
+    response = client.get(url)
+    assert "internal-only" not in response.text
+    data = response.json()
+    assert data == client.get(url).json()
+    assert {**data, "video_analysis": None} == original
+    analysis = data["video_analysis"]
+    assert analysis["status"] == "completed" and analysis["finished_at"].endswith("Z")
+    assert analysis["description"] == "视频描述" and analysis["error_code"] is None
+    if verdict:
+        assert data["event"]["levels"] == 3 and all(f["levels"] == 3 for f in data["frames"])
+        assert analysis["interaction_review"]["observed"]["levels"] == level
+        assert analysis["interaction_review"]["verdict"] == verdict
+    else:
+        assert analysis["interaction_review"] is None
+    assert "video_analysis" not in client.get("/api/v1/events").text
+    assert "video_analysis" not in client.get("/api/v1/home/summary").text
+    with pool.connection() as db:
+        assert db.execute(query, (event_id,)).fetchone() == before
 
 
 def test_event_detail_variants_and_errors(client_and_pool):

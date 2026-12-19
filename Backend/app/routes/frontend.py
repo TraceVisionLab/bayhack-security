@@ -34,7 +34,8 @@ router = APIRouter(
 
 _EVENT_COLUMNS = (
     "e.id, e.human_id, e.action, e.camera_id, e.started_at, e.ended_at, "
-    "e.recording_id, d.shelf_id, d.levels"
+    "e.recording_id, COALESCE(e.shelf_id, d.shelf_id), "
+    "COALESCE(e.levels, d.levels), COALESCE(e.review_reasons, '{}'::text[])"
 )
 _EVENT_FROM = (
     "FROM events e LEFT JOIN LATERAL ("
@@ -90,6 +91,7 @@ def _event_item(row) -> dict:
         recording_id,
         shelf_id,
         levels,
+        review_reasons,
     ) = row
     return {
         "id": event_id,
@@ -101,6 +103,7 @@ def _event_item(row) -> dict:
         "recording_id": recording_id,
         "shelf_id": shelf_id,
         "levels": levels,
+        "review_reasons": list(review_reasons or []),
         "duration_ms": duration_ms(started_at, ended_at),
     }
 
@@ -185,15 +188,12 @@ async def list_events(request: Request) -> JSONResponse:
         params.append(camera_id)
     shelf_id = parse_optional_id_text(query, "shelf_id")
     levels = parse_levels_filter(query)
-    if shelf_id is not None or levels is not None:
-        clause = "EXISTS (SELECT 1 FROM action_details f WHERE f.event_id = e.id"
-        if shelf_id is not None:
-            clause += " AND f.shelf_id = %s"
-            params.append(shelf_id)
-        if levels is not None:
-            clause += " AND f.levels = %s"
-            params.append(levels)
-        conditions.append(clause + ")")
+    if shelf_id is not None:
+        conditions.append("COALESCE(e.shelf_id, d.shelf_id) = %s")
+        params.append(shelf_id)
+    if levels is not None:
+        conditions.append("COALESCE(e.levels, d.levels) = %s")
+        params.append(levels)
     time_from, time_to = parse_time_window(query)
     if time_from is not None:
         conditions.append("e.started_at >= %s")
@@ -209,6 +209,35 @@ async def list_events(request: Request) -> JSONResponse:
         params.append(cursor)
     rows = _fetch_event_rows(pool, conditions, params, limit + 1)
     return JSONResponse(_page(rows, limit, _event_item))
+
+
+def _video_analysis(cur, event_id: int) -> dict | None:
+    cur.execute(
+        "SELECT status,description,interaction_review,error_code,finished_at "
+        "FROM video_analyses WHERE event_id=%s", (event_id,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None
+    status, description, review, error, finished_at = row
+    if review is not None:
+        review = {
+            "verdict": review["verdict"],
+            "checks": {
+                key: {field: review["checks"][key][field] for field in ("verdict", "reason")}
+                for key in ("action", "time_window", "shelf_id", "levels")
+            },
+            "observed": {key: review["observed"][key] for key in
+                         ("contact", "shelf_id", "levels", "start_ms", "end_ms")},
+            "evidence": [
+                {key: part[key] for key in ("start_ms", "end_ms", "note", "frame_indices")}
+                for part in review["evidence"]
+            ],
+        }
+    return {
+        "status": status, "description": description, "interaction_review": review,
+        "error_code": error, "finished_at": _fmt(finished_at),
+    }
 
 
 @router.get("/events/{event_id}")
@@ -228,8 +257,8 @@ async def get_event_detail(request: Request, event_id: str) -> JSONResponse:
             recording_id = event_row[6]
             event_started_at = event_row[4]
             cur.execute(
-                "SELECT id, started_at, ended_at, human_id, action, file_path "
-                "FROM recordings WHERE id = %s",
+                "SELECT id, started_at, ended_at, human_id, action, file_path, "
+                "annotated_file_path FROM recordings WHERE id = %s",
                 (recording_id,),
             )
             rec_row = cur.fetchone()
@@ -242,6 +271,7 @@ async def get_event_detail(request: Request, event_id: str) -> JSONResponse:
                 rec_human_id,
                 rec_action,
                 rec_file_path,
+                rec_annotated_path,
             ) = rec_row
             recording = {
                 "id": rec_id,
@@ -252,17 +282,22 @@ async def get_event_detail(request: Request, event_id: str) -> JSONResponse:
                 "duration_ms": duration_ms(rec_started_at, rec_ended_at),
                 "media_available": availability(rec_file_path),
                 "media_url": recording_media_url(rec_id, rec_file_path),
+                "annotated_media_available": availability(rec_annotated_path),
+                "annotated_media_url": recording_media_url(
+                    rec_id, rec_annotated_path, variant="annotated"
+                ),
                 "offset_seconds": offset_seconds(event_started_at, rec_started_at),
             }
             cur.execute(
-                "SELECT id, event_id, shelf_id, levels, image_path "
+                "SELECT id, event_id, shelf_id, levels, image_path, "
+                "annotated_image_path, captured_at "
                 "FROM action_details WHERE event_id = %s ORDER BY id ASC",
                 (parsed_id,),
             )
             frames = []
             for index, frow in enumerate(cur.fetchall(), start=1):
-                fid, fevent_id, fshelf, flevels, fimage = frow
-                captured_at = parse_captured_at(fimage)
+                fid, fevent_id, fshelf, flevels, fimage, fann_image, fstored_at = frow
+                captured_at = fstored_at or parse_captured_at(fimage)
                 frames.append(
                     {
                         "id": fid,
@@ -276,6 +311,10 @@ async def get_event_detail(request: Request, event_id: str) -> JSONResponse:
                         ),
                         "image_available": availability(fimage),
                         "image_url": frame_media_url(fevent_id, fid, fimage),
+                        "annotated_image_available": availability(fann_image),
+                        "annotated_image_url": frame_media_url(
+                            fevent_id, fid, fann_image, variant="annotated"
+                        ),
                     }
                 )
             human_id = event_row[1]
@@ -292,9 +331,11 @@ async def get_event_detail(request: Request, event_id: str) -> JSONResponse:
                     "cover_available": availability(cpath),
                     "cover_url": cover_url(human_id, cpath),
                 }
-    return JSONResponse(
-        {"event": event, "recording": recording, "frames": frames, "person": person}
-    )
+            analysis = _video_analysis(cur, parsed_id)
+    return JSONResponse({
+        "event": event, "recording": recording, "frames": frames, "person": person,
+        "video_analysis": analysis,
+    })
 
 
 @router.get("/person-profiles")

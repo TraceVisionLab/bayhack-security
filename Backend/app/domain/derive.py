@@ -72,16 +72,29 @@ def content_type_for_key(key: object) -> str:
     return CONTENT_TYPES.get(ext, "application/octet-stream")
 
 
-def recording_media_url(recording_id: int, file_path: object) -> str | None:
+def recording_media_url(
+    recording_id: int, file_path: object, variant: str | None = None
+) -> str | None:
     if not availability(file_path):
         return None
-    return f"/api/v1/recordings/{recording_id}/media"
+    url = f"/api/v1/recordings/{recording_id}/media"
+    if variant == "annotated":
+        url += "?variant=annotated"
+    return url
 
 
-def frame_media_url(event_id: int, action_detail_id: int, image_path: object) -> str | None:
+def frame_media_url(
+    event_id: int,
+    action_detail_id: int,
+    image_path: object,
+    variant: str | None = None,
+) -> str | None:
     if not availability(image_path):
         return None
-    return f"/api/v1/events/{event_id}/action-details/{action_detail_id}/media"
+    url = f"/api/v1/events/{event_id}/action-details/{action_detail_id}/media"
+    if variant == "annotated":
+        url += "?variant=annotated"
+    return url
 
 
 def cover_url(human_id: str, cover_path: object) -> str | None:

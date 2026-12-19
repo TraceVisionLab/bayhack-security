@@ -7,6 +7,7 @@ from fastapi.responses import Response, StreamingResponse
 
 from ..core.admission import admit
 from ..domain.derive import content_type_for_key, parse_range
+from ..domain.storage import resolve_media
 from ..core.errors import ApiError
 from ..domain.validation import parse_positive_id, validate_id_text
 
@@ -39,6 +40,20 @@ def _media_missing(field: str) -> ApiError:
     )
 
 
+def _variant(request: Request) -> str:
+    value = request.query_params.get("variant")
+    if value is None or value == "original":
+        return "original"
+    if value == "annotated":
+        return "annotated"
+    raise ApiError(
+        422,
+        "validation_error",
+        "variant must be original or annotated",
+        details=[{"field": "variant", "reason": "invalid_variant"}],
+    )
+
+
 def _pool(request: Request):
     pool = request.app.state.pool
     if pool is None:
@@ -47,11 +62,8 @@ def _pool(request: Request):
 
 
 def _resolve_inside(request: Request, key: object, field: str) -> Path:
-    if not isinstance(key, str) or key == "":
-        raise _media_missing(field)
-    root = Path(request.app.state.settings.media_root).resolve()
-    candidate = (root / key).resolve()
-    if not candidate.is_relative_to(root) or not candidate.is_file():
+    candidate = resolve_media(request.app.state.settings.media_root, key)
+    if candidate is None:
         raise _media_missing(field)
     return candidate
 
@@ -112,15 +124,17 @@ def _serve_file(
 async def get_recording_media(request: Request, recording_id: str) -> Response:
     pool = _pool(request)
     parsed_id = parse_positive_id(recording_id, "recording_id")
+    variant = _variant(request)
     with pool.connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT file_path FROM recordings WHERE id = %s", (parsed_id,)
+                "SELECT file_path, annotated_file_path FROM recordings WHERE id = %s",
+                (parsed_id,),
             )
             row = cur.fetchone()
     if row is None:
         raise _not_found("recording_id")
-    key = row[0]
+    key = row[1] if variant == "annotated" else row[0]
     path = _resolve_inside(request, key, "recording_id")
     return _serve_file(
         request,
@@ -139,17 +153,18 @@ async def get_frame_media(
     pool = _pool(request)
     parsed_event = parse_positive_id(event_id, "event_id")
     parsed_detail = parse_positive_id(action_detail_id, "action_detail_id")
+    variant = _variant(request)
     with pool.connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT image_path FROM action_details "
+                "SELECT image_path, annotated_image_path FROM action_details "
                 "WHERE id = %s AND event_id = %s",
                 (parsed_detail, parsed_event),
             )
             row = cur.fetchone()
     if row is None:
         raise _not_found("action_detail_id")
-    key = row[0]
+    key = row[1] if variant == "annotated" else row[0]
     path = _resolve_inside(request, key, "action_detail_id")
     return _serve_file(
         request,
