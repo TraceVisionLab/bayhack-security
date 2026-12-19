@@ -128,3 +128,121 @@ def require_fields(obj: dict, required: list[str], prefix: str) -> None:
         if name not in obj:
             field = f"{prefix}.{name}" if prefix else name
             raise _validation(f"missing required field: {field}", field, "required")
+
+
+# --- Query/path parameter helpers for the frontend read APIs ---
+INT64_MAX = 9223372036854775807
+_ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
+
+
+def extract_query_params(query_params, allowed: set[str]) -> dict[str, str]:
+    """Return declared query params; unknown or repeated params are 422."""
+    if hasattr(query_params, "multi_items"):
+        items = list(query_params.multi_items())
+    else:
+        items = list(query_params.items())
+    seen: dict[str, str] = {}
+    for key, value in items:
+        if key not in allowed:
+            raise _validation(
+                f"unknown query parameter: {key}", key, "unknown_field"
+            )
+        if key in seen:
+            raise _validation(
+                f"duplicate query parameter: {key}", key, "duplicate_field"
+            )
+        seen[key] = value
+    return seen
+
+
+def parse_ascii_int(
+    value: object,
+    field: str,
+    *,
+    minimum: int = 0,
+    maximum: int = INT64_MAX,
+) -> int:
+    if not isinstance(value, str) or not _ASCII_DIGITS_RE.match(value):
+        raise _validation(
+            f"{field} must be a non-negative integer", field, "invalid_integer"
+        )
+    try:
+        number = int(value)
+    except ValueError:
+        raise _validation(
+            f"{field} must be a non-negative integer", field, "invalid_integer"
+        ) from None
+    if number < minimum or number > maximum:
+        raise _validation(
+            f"{field} must be between {minimum} and {maximum}",
+            field,
+            "out_of_range",
+        )
+    return number
+
+
+def parse_positive_id(value: object, field: str) -> int:
+    return parse_ascii_int(value, field, minimum=1)
+
+
+def parse_cursor(query: dict[str, str]) -> int | None:
+    if "cursor" not in query:
+        return None
+    return parse_ascii_int(query["cursor"], "cursor", minimum=0)
+
+
+def parse_limit(query: dict[str, str], default: int = 20) -> int:
+    if "limit" not in query:
+        return default
+    return parse_ascii_int(query["limit"], "limit", minimum=1, maximum=100)
+
+
+def parse_pagination(query: dict[str, str]) -> tuple[int | None, int]:
+    return parse_cursor(query), parse_limit(query)
+
+
+def parse_action_filter(query: dict[str, str]) -> str | None:
+    if "action" not in query:
+        return None
+    value = query["action"]
+    if value not in ACTIONS:
+        raise _validation(
+            "action must be one of in, out, interaction", "action", "invalid_action"
+        )
+    return value
+
+
+def parse_levels_filter(query: dict[str, str]) -> int | None:
+    if "levels" not in query:
+        return None
+    return parse_ascii_int(query["levels"], "levels", minimum=1, maximum=20)
+
+
+def parse_optional_id_text(query: dict[str, str], field: str) -> str | None:
+    if field not in query:
+        return None
+    return validate_id_text(query[field], field)
+
+
+def parse_time_window(
+    query: dict[str, str], *, require_both: bool = False
+) -> tuple[datetime | None, datetime | None]:
+    """Parse time_from/time_to. Both optional unless require_both.
+
+    When both are present, time_to must be strictly after time_from.
+    """
+    has_from = "time_from" in query
+    has_to = "time_to" in query
+    if require_both:
+        if has_from and not has_to:
+            raise _validation("time_to is required with time_from", "time_to", "required")
+        if has_to and not has_from:
+            raise _validation("time_from is required with time_to", "time_from", "required")
+    time_from = parse_timestamp(query["time_from"], "time_from") if has_from else None
+    time_to = parse_timestamp(query["time_to"], "time_to") if has_to else None
+    if time_from is not None and time_to is not None and time_to <= time_from:
+        raise _validation(
+            "time_to must be greater than time_from", "time_to", "invalid_window"
+        )
+    return time_from, time_to
+

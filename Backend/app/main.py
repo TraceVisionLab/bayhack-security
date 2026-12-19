@@ -10,6 +10,9 @@ from .config import Settings
 from .db import create_pool, wait_for_database_and_migrate
 from .errors import RequestIdMiddleware, install_error_handlers
 from .routes_events import router as events_router
+from .routes_frontend import router as frontend_router
+from .routes_media import router as media_router
+from .routes_parcels import router as parcels_router
 from .routes_profiles import router as profiles_router
 
 
@@ -35,8 +38,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.pool = None
     app.add_middleware(RequestIdMiddleware)
     install_error_handlers(app)
+    app.include_router(media_router)
+    app.include_router(frontend_router)
     app.include_router(profiles_router)
     app.include_router(events_router)
+    app.include_router(parcels_router)
 
     @app.get("/health", include_in_schema=False)
     async def health(request: Request) -> JSONResponse:

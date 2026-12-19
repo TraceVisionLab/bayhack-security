@@ -4,12 +4,21 @@ import pytest
 
 from app.errors import ApiError
 from app.validation import (
+    extract_query_params,
+    parse_action_filter,
+    parse_ascii_int,
+    parse_levels_filter,
+    parse_limit,
+    parse_pagination,
+    parse_positive_id,
+    parse_time_window,
     parse_timestamp,
     timestamp_file_stem,
     validate_feature,
     validate_id_text,
     validate_threshold,
 )
+from starlette.datastructures import QueryParams
 
 
 def test_parse_timestamp_accepts_millisecond_z():
@@ -83,3 +92,77 @@ def test_feature_values_must_fit_float32():
     with pytest.raises(ApiError):
         validate_feature(vec)
     assert math.isfinite(validate_feature(_basis())[0])
+
+
+def _field_of(exc):
+    assert exc.value.status_code == 422
+    assert exc.value.code == "validation_error"
+    return exc.value.details[0]["field"]
+
+
+def test_extract_query_params_unknown_and_duplicate():
+    params = QueryParams("limit=2&cursor=5")
+    assert extract_query_params(params, {"limit", "cursor"}) == {
+        "limit": "2",
+        "cursor": "5",
+    }
+    with pytest.raises(ApiError) as exc:
+        extract_query_params(QueryParams("bogus=1"), {"limit"})
+    assert _field_of(exc) == "bogus"
+    with pytest.raises(ApiError) as exc:
+        extract_query_params(QueryParams("limit=1&limit=2"), {"limit"})
+    assert _field_of(exc) == "limit"
+
+
+def test_parse_ascii_int_rules():
+    assert parse_ascii_int("0", "cursor") == 0
+    assert parse_ascii_int("007", "cursor") == 7
+    assert parse_ascii_int(str(2**63 - 1), "cursor") == 2**63 - 1
+    for bad in ("", "-1", "+1", " 1", "1 ", "1.0", "١٢٣", "１２", "abc", str(2**63)):
+        with pytest.raises(ApiError) as exc:
+            parse_ascii_int(bad, "cursor")
+        assert _field_of(exc) == "cursor"
+    with pytest.raises(ApiError):
+        parse_positive_id("0", "event_id")
+
+
+def test_parse_pagination_and_limit_bounds():
+    assert parse_pagination({}) == (None, 20)
+    assert parse_pagination({"cursor": "0", "limit": "1"}) == (0, 1)
+    assert parse_limit({"limit": "100"}) == 100
+    for query in ({"limit": "0"}, {"limit": "101"}, {"cursor": "-1"}, {"cursor": "x"}):
+        with pytest.raises(ApiError) as exc:
+            parse_pagination(query)
+        assert exc.value.status_code == 422
+
+
+def test_parse_action_and_levels_filters():
+    assert parse_action_filter({}) is None
+    assert parse_action_filter({"action": "interaction"}) == "interaction"
+    with pytest.raises(ApiError) as exc:
+        parse_action_filter({"action": "enter"})
+    assert _field_of(exc) == "action"
+    assert parse_levels_filter({"levels": "20"}) == 20
+    for bad in ("0", "21", "-1", "x"):
+        with pytest.raises(ApiError) as exc:
+            parse_levels_filter({"levels": bad})
+        assert _field_of(exc) == "levels"
+
+
+def test_parse_time_window_rules():
+    assert parse_time_window({}) == (None, None)
+    start, end = parse_time_window(
+        {"time_from": "2026-12-18T00:00:00Z", "time_to": "2026-12-19T00:00:00Z"}
+    )
+    assert start is not None and end is not None and end > start
+    with pytest.raises(ApiError) as exc:
+        parse_time_window(
+            {"time_from": "2026-12-19T00:00:00Z", "time_to": "2026-12-18T00:00:00Z"}
+        )
+    assert _field_of(exc) == "time_to"
+    with pytest.raises(ApiError) as exc:
+        parse_time_window({"time_from": "2026-12-18T00:00:00Z"}, require_both=True)
+    assert _field_of(exc) == "time_to"
+    with pytest.raises(ApiError):
+        parse_time_window({"time_from": "2026-12-18"}, require_both=True)
+
