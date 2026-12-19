@@ -156,7 +156,7 @@ def _seed_event(pool, *, human_id=None, action="interaction", started="2026-12-1
 # ----------------------------------------------------------------------- media
 
 def test_media_dual_variant_and_errors(client, video_bytes):
-    shelf = f"G5M{_suffix()}"
+    shelf = int(_suffix()[:7], 16) + 1
     resp = _upload_interaction(client, video_bytes, shelf, frames=1)
     assert resp.status_code == 201, resp.text
     data = resp.json()
@@ -196,7 +196,7 @@ def test_media_dual_variant_and_errors(client, video_bytes):
 
 def test_media_annotated_missing_is_media_missing(client):
     pool = client.app.state.pool
-    _, recording_id, detail_ids = _seed_event(pool, shelf_id="G5LEG", levels=3, frames=1)
+    _, recording_id, detail_ids = _seed_event(pool, shelf_id=501, levels=3, frames=1)
     ann = client.get(f"/api/v1/recordings/{recording_id}/media?variant=annotated")
     assert ann.status_code == 404, ann.text
     assert ann.json()["code"] == "media_missing"
@@ -217,13 +217,13 @@ def test_media_annotated_missing_is_media_missing(client):
 
 def test_frontend_event_level_and_unknown_level_filter(client):
     pool = client.app.state.pool
-    shelf = f"G5F{_suffix()}"
+    shelf = int(_suffix()[:7], 16) + 1
     ev_zero, _, _ = _seed_event(pool, shelf_id=shelf, levels=-1, frames=0,
                                 reasons=["level_unknown", "insufficient_frames"])
     ev_ok, rec_ok, detail_ids = _seed_event(pool, shelf_id=shelf, levels=3, frames=1,
                                              reasons=["insufficient_frames"])
     ev_legacy, _, legacy_details = _seed_event(
-        pool, shelf_id="G5HIS", levels=4, frames=1, legacy=True,
+        pool, shelf_id=502, levels=4, frames=1, legacy=True,
         started="2026-12-19T11:00:00.000Z",
     )
 
@@ -255,13 +255,13 @@ def test_frontend_event_level_and_unknown_level_filter(client):
     # legacy: shelf/levels fall back to first detail; captured_at from filename
     resp = client.get(f"/api/v1/events/{ev_legacy}")
     body = resp.json()
-    assert body["event"]["shelf_id"] == "G5HIS" and body["event"]["levels"] == -1
+    assert body["event"]["shelf_id"] == 502 and body["event"]["levels"] == -1
     assert body["event"]["review_reasons"] == []
     assert body["frames"][0]["captured_at"] == "2026-12-19T11:00:00.000Z"
 
 
 def test_frontend_annotated_fields_from_real_upload(client, video_bytes):
-    shelf = f"G5A{_suffix()}"
+    shelf = int(_suffix()[:7], 16) + 1
     resp = _upload_interaction(client, video_bytes, shelf, frames=1)
     assert resp.status_code == 201, resp.text
     ev = resp.json()["event_id"]
@@ -292,7 +292,7 @@ def _inbound(client, parcel_no, shelf, levels, occurred):
 def test_lost_search_zero_frame_precise_and_unknown_level(client):
     pool = client.app.state.pool
     human_id = _enroll(client)
-    shelf = f"G5P{_suffix()}"
+    shelf = int(_suffix()[:7], 16) + 1
     _seed_event(pool, human_id=human_id, shelf_id=shelf, levels=3, frames=0,
                 started="2026-12-19T12:00:00.000Z")
     parcel_no = f"000{_suffix()}777"
@@ -306,7 +306,7 @@ def test_lost_search_zero_frame_precise_and_unknown_level(client):
     assert body["coverage"]["matched_event_count"] >= 1
 
     # only unknown-level in window -> only_unknown_level_events
-    shelf2 = f"G5Q{_suffix()}"
+    shelf2 = int(_suffix()[:7], 16) + 1
     _seed_event(pool, human_id=human_id, shelf_id=shelf2, levels=-1, frames=0,
                 started="2026-12-19T12:00:00.000Z",
                 reasons=["level_unknown", "insufficient_frames"])
@@ -326,7 +326,7 @@ def test_lost_search_zero_frame_precise_and_unknown_level(client):
 
 def test_agent_tools_event_level(client):
     pool = client.app.state.pool
-    shelf = f"G5T{_suffix()}"
+    shelf = int(_suffix()[:7], 16) + 1
     ev_id, _, _ = _seed_event(pool, shelf_id=shelf, levels=-1, frames=1,
                               started="2026-12-19T14:00:00.000Z",
                               reasons=["level_unknown", "insufficient_frames"])

@@ -17,6 +17,7 @@ from ..domain.validation import (
     require_fields,
     require_object,
     validate_id_text,
+    validate_shelf_id,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["parcels"], dependencies=[Depends(admit)])
@@ -164,10 +165,8 @@ async def scan_parcel_record(request: Request) -> JSONResponse:
 
     if record_type == "inbound":
         require_fields(payload, ["pickup_code", "shelf_id", "levels"], "")
-        if payload["pickup_code"] is None or payload["shelf_id"] is None or payload["levels"] is None:
-            raise _validation("inbound requires pickup_code, shelf_id and levels", "pickup_code", "required")
         pickup_code = validate_id_text(payload["pickup_code"], "pickup_code")
-        shelf_id = validate_id_text(payload["shelf_id"], "shelf_id")
+        shelf_id = validate_shelf_id(payload["shelf_id"])
         levels = _validate_levels(payload["levels"], "levels")
     else:
         for field in ("pickup_code", "shelf_id", "levels"):

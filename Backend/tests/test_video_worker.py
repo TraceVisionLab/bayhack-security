@@ -154,7 +154,7 @@ def test_interaction_end_to_end(pool, database, tmp_path, caplog, level, verdict
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x128:d=10",
                     "-c:v", "libx264", clip], check=True)
     person = f"private-identifier-{level}"
-    shelf, parcel = f"E{level+1}", f"000{level}"
+    shelf, parcel = 987600 + level, f"000{level}"
     manifest = _manifest(human_id=person)
     manifest["action_detail"]["shelf_id"] = shelf
     manifest["recording"].update(
@@ -210,7 +210,7 @@ def test_interaction_end_to_end(pool, database, tmp_path, caplog, level, verdict
             content = json.loads(req.content)["messages"][0]["content"]
             assert content[0]["type"] == "video_url"
             assert all(value not in content[-1]["text"] for value in (
-                person, shelf, "private-code", "door-cam-1", "recordings/"))
+                person, str(shelf), "private-code", "door-cam-1", "recordings/"))
             raw = {
                 "description": f"画面中一人伸手接触第{level}层纸箱后收回。",
                 "target": "single", "visibility": "clear", "contact": "yes",

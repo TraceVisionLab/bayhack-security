@@ -46,7 +46,7 @@ def _response_format(interaction: bool) -> dict:
             "target": choices("single", "ambiguous", "unknown"),
             "visibility": choices("clear", "partial", "unknown"),
             "contact": choices("yes", "no", "unknown"),
-            "shelf_id": {"type": ["string", "null"]},
+            "shelf_id": nullable_int,
             "shelf_basis": choices("label", "unreadable"),
             "levels": nullable_int,
             "level_basis": choices("number", "bottom_count", "unknown"),

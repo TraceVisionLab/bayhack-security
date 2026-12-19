@@ -44,7 +44,7 @@ def _insert_person(pool, human_id: str) -> None:
                 )
 
 
-def _insert_event(pool, human_id: str, shelf_id: str = "E3", levels: int = 3) -> tuple[int, int]:
+def _insert_event(pool, human_id: str, shelf_id: int = 3, levels: int = 3) -> tuple[int, int]:
     stamp = timestamp_file_stem(_dt("2026-12-18T09:10:00Z"))
     with pool.connection() as conn:
         with conn.transaction():
@@ -213,7 +213,7 @@ def test_fabricated_citation_dropped(client_and_pool):
         body = "".join(response.iter_text())
     assert body.count("event: citation") == 1
     assert f'"event_id":{event_id}' in body and f'"action_detail_id":{detail_id}' in body
-    assert '"frame_index":1' in body and '"shelf_id":"E3"' in body
+    assert '"frame_index":1' in body and '"shelf_id":3' in body
     assert "999999999" not in body
     assert '"citation_count":1' in body
     stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
@@ -221,6 +221,7 @@ def test_fabricated_citation_dropped(client_and_pool):
     assert assistant["content"] == "真实引用，伪造引用。"
     assert len(assistant["citations"]) == 1
     assert assistant["citations"][0]["event_id"] == event_id
+    assert assistant["citations"][0]["shelf_id"] == 3
     # Teardown: remove inserted core rows so other suites' absolute counts stay clean.
     with pool.connection() as conn:
         with conn.transaction():
@@ -313,7 +314,7 @@ def test_stateless_chat_leaves_no_rows(client_and_pool):
                 {"role": "assistant", "content": "旧回答"},
                 {"role": "user", "content": "新问题"},
             ],
-            "scope": {"shelf_id": "E3", "levels": 3},
+            "scope": {"shelf_id": 3, "levels": 3},
         },
     )
     assert response.status_code == 200
@@ -323,7 +324,7 @@ def test_stateless_chat_leaves_no_rows(client_and_pool):
         {"role": "user", "content": "旧问题"},
         {"role": "assistant", "content": "旧回答"},
     ]
-    assert app.state.agent_runtime.calls[-1]["scope"] == {"shelf_id": "E3", "levels": 3}
+    assert app.state.agent_runtime.calls[-1]["scope"] == {"shelf_id": 3, "levels": 3}
     with pool.connection() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM agent_sessions")
@@ -374,3 +375,16 @@ def test_runtime_unavailable_keeps_reads(client_and_pool):
         assert client.get(f"/api/v1/agent/sessions/{session_id}").status_code == 200
     finally:
         app.state.agent_runtime = original
+
+
+def test_invalid_shelf_does_not_write_messages(client_and_pool):
+    client, _, _ = client_and_pool
+    session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
+    path = f"/api/v1/agent/sessions/{session_id}"
+    for value in ("3", "E3", True, 1.0, 0, None, 2147483648):
+        scope = {"shelf_id": value}
+        for url, payload in ((path + "/chat", {"message": "查询"}),
+                             ("/api/v1/agent/chat", {"messages": [{"role": "user", "content": "查询"}]})):
+            resp = client.post(url, json={**payload, "scope": scope})
+            assert resp.status_code == 422 and resp.json()["details"][0]["field"] == "scope.shelf_id"
+    assert client.get(path + "/messages").json()["items"] == []

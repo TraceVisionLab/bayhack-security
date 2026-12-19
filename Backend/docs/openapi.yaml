@@ -16,6 +16,60 @@ tags:
   - name: media
     description: 录像与关键帧媒体读取（variant 区分原始版/标注版）
 paths:
+  /parcels/scan-records:
+    post:
+      summary: 入库或出库扫码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_record_id, parcel_no, record_type, occurred_at]
+              properties:
+                client_record_id: {type: string, minLength: 1, maxLength: 100}
+                parcel_no: {type: string, minLength: 1, maxLength: 100}
+                record_type: {enum: [inbound, outbound]}
+                occurred_at: {$ref: '#/components/schemas/Timestamp'}
+                pickup_code: {}
+                shelf_id: {}
+                levels: {}
+              if:
+                properties: {record_type: {const: inbound}}
+              then:
+                required: [pickup_code, shelf_id, levels]
+                properties:
+                  pickup_code: {type: string, minLength: 1, maxLength: 100}
+                  shelf_id: {$ref: '#/components/schemas/ShelfId'}
+                  levels: {type: integer, minimum: 1, maximum: 20}
+              else:
+                properties:
+                  pickup_code: {type: 'null'}
+                  shelf_id: {type: 'null'}
+                  levels: {type: 'null'}
+      responses:
+        '201': {description: 新增流水，位置字段为整数或 null}
+        '200': {description: 幂等回放}
+        '404': {description: 出库单号未登记}
+        '409': {description: 幂等键冲突}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /events:
+    get:
+      summary: 按事件字段筛选
+      parameters:
+        - name: shelf_id
+          in: query
+          schema: {$ref: '#/components/schemas/ShelfId'}
+        - name: levels
+          in: query
+          schema:
+            oneOf:
+              - {const: -1}
+              - {type: integer, minimum: 1, maximum: 20}
+      responses:
+        '200': {description: 事件列表，货架和层号为整数或 null}
+        '422': {$ref: '#/components/responses/ValidationError'}
   /person-profiles:
     post:
       tags: [person-profiles]
@@ -235,6 +289,12 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
   schemas:
+    ShelfId:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+      example: 3
     Timestamp:
       type: string
       format: date-time
@@ -400,7 +460,7 @@ components:
       properties:
         shelf_id:
           anyOf:
-            - {type: string, minLength: 1, maxLength: 100}
+            - {$ref: '#/components/schemas/ShelfId'}
             - type: 'null'
           description: null 时 levels 必须 -1 且原因含 shelf_unknown
         levels:

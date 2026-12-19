@@ -132,15 +132,21 @@ def test_scan_query_idempotency_and_outbound_rules(client_and_pool):
         "parcel_no": parcel_no,
         "record_type": "inbound",
         "pickup_code": "8-3-1024",
-        "shelf_id": "E3",
+        "shelf_id": 3,
         "levels": 3,
         "occurred_at": "2026-12-18T09:00:00.000Z",
     }
+    for field, values in (("shelf_id", ["3", "E3", 0, -1, True, 1.0, None, 2**31]),
+                          ("levels", ["1", 0, -1, True, 1.0, None, 21])):
+        for value in values:
+            invalid = client.post("/api/v1/parcels/scan-records", json={**inbound, field: value})
+            assert invalid.status_code == 422 and invalid.json()["details"][0]["field"] == field
+    assert client.get(f"/api/v1/parcels/{parcel_no}").status_code == 404
     resp = client.post("/api/v1/parcels/scan-records", json=inbound)
     assert resp.status_code == 201, resp.text
     body = resp.json()
     assert body["status"] == "in_stock"
-    assert body["current_shelf_id"] == "E3" and body["current_levels"] == 3
+    assert body["current_shelf_id"] == 3 and body["current_levels"] == 3
     assert body["current_pickup_code"] == "8-3-1024"
     record_id = body["record_id"]
 
@@ -156,25 +162,25 @@ def test_scan_query_idempotency_and_outbound_rules(client_and_pool):
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert got["status"] == "in_stock" and got["pickup_code"] == "8-3-1024"
-    assert got["current_shelf_id"] == "E3" and got["current_levels"] == 3
+    assert got["current_shelf_id"] == 3 and got["current_levels"] == 3
     assert len(got["records"]) == 1
 
     move = dict(
         inbound,
         client_record_id=f"scan-{suffix}-in2",
-        shelf_id="E4",
+        shelf_id=4,
         levels=2,
         occurred_at="2026-12-18T10:00:00.000Z",
     )
     resp = client.post("/api/v1/parcels/scan-records", json=move)
     assert resp.status_code == 201, resp.text
-    assert resp.json()["current_shelf_id"] == "E4" and resp.json()["current_levels"] == 2
+    assert resp.json()["current_shelf_id"] == 4 and resp.json()["current_levels"] == 2
 
     bad_outbound = {
         "client_record_id": f"scan-{suffix}-bad",
         "parcel_no": parcel_no,
         "record_type": "outbound",
-        "shelf_id": "E4",
+        "shelf_id": 4,
         "occurred_at": "2026-12-18T10:30:00.000Z",
     }
     resp = client.post("/api/v1/parcels/scan-records", json=bad_outbound)
@@ -222,8 +228,8 @@ def test_lost_search_branches_and_truncation(client_and_pool):
         _insert_person(pool, human_id, idx, cover=(label == "a"))
 
     parcel_no = _parcel_no()
-    shelf_id = f"E3-{suffix}"
-    other_shelf_id = f"E4-{suffix}"
+    shelf_id = int(suffix[:7], 16) + 1
+    other_shelf_id = shelf_id + 1
     full_start = _dt("2026-12-18T09:00:00Z")
     full_end = _dt("2026-12-18T12:00:00Z")
     truncated_end = _dt("2026-12-18T09:45:00Z")

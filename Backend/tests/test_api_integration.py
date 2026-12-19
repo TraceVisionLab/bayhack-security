@@ -79,7 +79,7 @@ def _manifest(action="interaction", human_id=None, with_detail=True):
     }
     if with_detail:
         manifest["action_detail"] = {
-            "shelf_id": "E3",
+            "shelf_id": 3,
             "levels": 3,
             "review_reasons": [],
             "images": [
@@ -330,7 +330,7 @@ def test_upload_interaction_with_detail(client, video_bytes):
             )
             rows = cur.fetchall()
     assert len(rows) == 5
-    assert all(r[0] == "E3" and r[1] == 3 for r in rows)
+    assert all(r[0] == 3 and r[1] == 3 for r in rows)
     assert rows[0][2].endswith("original/keyframes/20261218T090500000Z.jpg")
 
 

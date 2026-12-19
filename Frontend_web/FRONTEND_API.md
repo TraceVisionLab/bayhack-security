@@ -71,7 +71,7 @@
 | --- | --- | --- | --- | --- |
 | `id` | number（整数） | 否 | `action_details.id` | 自增主键 |
 | `event_id` | number（整数） | 否 | `action_details.event_id` | 所属事件 |
-| `shelf_id` | string \| null | 是 | `action_details.shelf_id` | 货架编号，纯文本 |
+| `shelf_id` | integer \| null | 是 | `action_details.shelf_id` | 货架编号，正整数 1–2147483647 |
 | `levels` | number（整数）\| null | 是 | `action_details.levels` | 1–20，自下而上 |
 | `image_path` | — | — | `action_details.image_path` | **永不原样返回**，只返回帧图片 URL |
 
@@ -86,7 +86,7 @@
 | `action` | string 枚举 \| null | 是 | `recordings.action` | 与所属事件同值，可空 |
 | `file_path` | — | — | `recordings.file_path` | **永不原样返回**，只返回播放 URL |
 
-关联字段（非计算，注明来源表）：事件列表项与详情的 `shelf_id`、`levels` 来自同事件的 `action_details` 行；`in`/`out` 无动作详情行，二者为 `null`。
+关联字段（非计算，注明来源表）：事件列表项与详情的 `shelf_id`、`levels` 来自事件级列，缺失时回退到同事件的首条 `action_details` 行；`in`/`out` 无动作详情行，二者为 `null`。
 
 ### 2.2 计算字段（逐个给公式）
 | 计算字段 | 公式或来源 | 为空条件 |
@@ -112,7 +112,7 @@
 
 ## 3. 事件与人物查询接口（只读）
 ### 3.1 事件列表 `GET /events`
-筛选参数只用表内字段（未声明参数 422）：`human_id`（`events.human_id` 精确匹配）、`action`（枚举，非法值 422）、`camera_id`（精确匹配）、`shelf_id`（关联 `action_details`，仅命中 interaction）、`levels`（1–20，关联筛选，可与 `shelf_id` 独立使用）、`time_from`（含，`started_at >=`）、`time_to`（不含，`<`，且须大于 `time_from` 否则 422）、`recording_id`（精确匹配），另加 1.2 的 `cursor`/`limit`。响应 `{"items":[...],"next_cursor":...}`，列表项为 `id`、`human_id`、`action`、`camera_id`、`started_at`、`ended_at`、`recording_id`、`shelf_id`、`levels`、`duration_ms`：
+筛选参数只用表内字段（未声明参数 422）：`human_id`（`events.human_id` 精确匹配）、`action`（枚举，非法值 422）、`camera_id`（精确匹配）、`shelf_id`（ASCII 十进制正整数，仅命中 interaction）、`levels`（-1 或 1–20，关联筛选，可与 `shelf_id` 独立使用）、`time_from`（含，`started_at >=`）、`time_to`（不含，`<`，且须大于 `time_from` 否则 422）、`recording_id`（精确匹配），另加 1.2 的 `cursor`/`limit`。响应 `{"items":[...],"next_cursor":...}`，列表项为 `id`、`human_id`、`action`、`camera_id`、`started_at`、`ended_at`、`recording_id`、`shelf_id`、`levels`、`duration_ms`：
 ```json
 {
   "items": [
@@ -124,7 +124,7 @@
       "started_at": "2026-12-18T09:10:00.000Z",
       "ended_at": "2026-12-18T09:12:00.000Z",
       "recording_id": 11,
-      "shelf_id": "E3",
+      "shelf_id": 3,
       "levels": 3,
       "duration_ms": 120000
     }
@@ -140,7 +140,7 @@
     "id": 21, "human_id": "person-a-001", "action": "interaction",
     "camera_id": "shelf-cam-1",
     "started_at": "2026-12-18T09:10:00.000Z", "ended_at": "2026-12-18T09:12:00.000Z",
-    "recording_id": 11, "shelf_id": "E3", "levels": 3, "duration_ms": 120000
+    "recording_id": 11, "shelf_id": 3, "levels": 3, "duration_ms": 120000
   },
   "recording": {
     "id": 11,
@@ -151,7 +151,7 @@
   },
   "frames": [
     {
-      "id": 31, "event_id": 21, "frame_index": 1, "shelf_id": "E3", "levels": 3,
+      "id": 31, "event_id": 21, "frame_index": 1, "shelf_id": 3, "levels": 3,
       "captured_at": "2026-12-18T09:10:00.000Z", "frame_offset_seconds": 300,
       "image_available": true,
       "image_url": "/api/v1/events/21/action-details/31/media"
@@ -214,7 +214,7 @@
       "id": 21, "human_id": "person-a-001", "action": "interaction",
       "camera_id": "shelf-cam-1",
       "started_at": "2026-12-18T09:10:00.000Z", "ended_at": "2026-12-18T09:12:00.000Z",
-      "recording_id": 11, "shelf_id": "E3", "levels": 3, "duration_ms": 120000
+      "recording_id": 11, "shelf_id": 3, "levels": 3, "duration_ms": 120000
     }
   ],
   "generated_at": "2026-12-18T09:20:00.000Z"
@@ -233,7 +233,7 @@
 
 ## 5. Agent 对话接口
 ### 5.1 无状态流式对话 `POST /agent/chat`
-本无状态入口不读写任何会话表：**前端持有全部历史、每次全量传入**，刷新后由前端自行恢复或丢弃。需要服务端持久化的会话见 5.1.1（双入口并存，历史真源以所选入口为准）。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，口径同 3.1；出现其他字段 422）。响应 `text/event-stream`，四类 SSE 事件（每条 `data` 为一行 JSON）：
+本无状态入口不读写任何会话表：**前端持有全部历史、每次全量传入**，刷新后由前端自行恢复或丢弃。需要服务端持久化的会话见 5.1.1（双入口并存，历史真源以所选入口为准）。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，其中货架和层号须用 JSON 整数，层号仅 1–20，其余同 3.1；出现其他字段 422）。响应 `text/event-stream`，四类 SSE 事件（每条 `data` 为一行 JSON）：
 | 事件名 | `data` 结构 | 说明 |
 | --- | --- | --- |
 | `delta` | `{"text":"增量文本"}` | 逐段追加到当前回答气泡 |
@@ -264,19 +264,19 @@
 ### 5.3 引用纪律与表述口径
 每个事实陈述必须带引用，且只能引用**本轮工具实际查到的行**：
 ```json
-{"event_id":21,"recording_id":11,"action_detail_id":31,"human_id":"person-a-001","action":"interaction","started_at":"2026-12-18T09:10:00.000Z","shelf_id":"E3","levels":3,"frame_index":1,"captured_at":"2026-12-18T09:10:00.000Z"}
+{"event_id":21,"recording_id":11,"action_detail_id":31,"human_id":"person-a-001","action":"interaction","started_at":"2026-12-18T09:10:00.000Z","shelf_id":3,"levels":3,"frame_index":1,"captured_at":"2026-12-18T09:10:00.000Z"}
 ```
 `action_detail_id`、`frame_index`、`captured_at` 仅关键帧级引用有值，事件级引用三者为 null。查不到就直说「未查到符合条件的事件」并报明实际筛选条件，不编造、不拿近似行冒充命中行。表中没有取件/包裹/归属字段：只能陈述「某人于某时在某货架第几层有一次交互事件」，不许下「拿走了某件物品」「丢失」「责任人」之类结论。`human_id` 为 null 表述为「未识别人物（事件 id 为 N）」，不得与任何已建档人物关联，也不得把多次未识别事件断定为同一人。
-### 5.4 完整示例（问：今天 E3 货架第三层有哪些交互）
+### 5.4 完整示例（问：今天 3 号货架第三层有哪些交互）
 ```text
 POST /api/v1/agent/chat
-{"messages":[{"role":"user","content":"今天 E3 货架第三层有哪些交互"}],"scope":{"action":"interaction","shelf_id":"E3","levels":3,"time_from":"2026-12-17T16:00:00.000Z","time_to":"2026-12-18T16:00:00.000Z"}}
+{"messages":[{"role":"user","content":"今天 3 号货架第三层有哪些交互"}],"scope":{"action":"interaction","shelf_id":3,"levels":3,"time_from":"2026-12-17T16:00:00.000Z","time_to":"2026-12-18T16:00:00.000Z"}}
 event: delta
 data: {"text":"窗口内共查到 1 次交互事件。"}
 event: citation
-data: {"citation":{"event_id":21,"recording_id":11,"action_detail_id":31,"human_id":"person-a-001","action":"interaction","started_at":"2026-12-18T09:10:00.000Z","shelf_id":"E3","levels":3,"frame_index":1,"captured_at":"2026-12-18T09:10:00.000Z"}}
+data: {"citation":{"event_id":21,"recording_id":11,"action_detail_id":31,"human_id":"person-a-001","action":"interaction","started_at":"2026-12-18T09:10:00.000Z","shelf_id":3,"levels":3,"frame_index":1,"captured_at":"2026-12-18T09:10:00.000Z"}}
 event: delta
-data: {"text":"，人物 person-a-001 于 09:10 在 E3 第 3 层交互。"}
+data: {"text":"，人物 person-a-001 于 09:10 在 3 号货架第 3 层交互。"}
 event: done
 data: {"finish_reason":"stop","citation_count":1}
 ```
@@ -302,7 +302,7 @@ data: {"finish_reason":"stop","citation_count":1}
     {
       "event_id": 21, "human_id": "person-a-001", "camera_id": "shelf-cam-1",
       "started_at": "2026-12-18T09:10:00.000Z", "recording_id": 11,
-      "shelf_id": "E3", "levels": 3
+      "shelf_id": 3, "levels": 3
     }
   ],
   "cameras": [
@@ -317,11 +317,11 @@ data: {"finish_reason":"stop","citation_count":1}
 ### 6.2 增量更新：轮询（给死一种）
 用轮询不用 SSE：增量本质是「比上次多出的事件行」，以 `events.id` 游标拉取即可；黑客松规模量低，5 秒延迟对动画无感，失败可预期、页面隐藏可暂停。接口 `GET /twin/events?after_id=<n>&limit=100` 返回 `id > after_id` 按 `id` 升序（字段同 3.1）加计算字段 `next_after_id`，`after_id` 缺省 0、非整数 422。节奏：可见时每 5 秒一轮并回写游标，隐藏时暂停、回前台立即补拉。动画驱动：`in` 让该 `human_id` 人偶从入口走入（入场点由前端配置）、`out` 走出隐藏、`interaction` 点亮 `shelf_id+levels` 静态区域闪烁约 3 秒并设为当前高亮；`human_id` 为 null 只高亮不高亮人偶、也不生成人偶。`presence` 以快照为准，增量只驱动动画、不在前端重算在场结论。
 ### 6.3 前端静态映射配置（坐标是前端配置，不是后端字段）
-后端只给 `shelf_id`、`levels`、`camera_id` 文本标识，不返回任何三维坐标；前端本地配置映射到场景（数值仅示意，以现场量测为准），配置里没有的编号只在列表显示、不画高亮层与视锥：
+后端只给数字货架号、层号和相机文本编号，不返回任何三维坐标；前端本地配置映射到场景（数值仅示意，以现场量测为准），配置里没有的编号只在列表显示、不画高亮层与视锥：
 ```ts
 export const SHELF_LAYOUT: Record<string, { position: [number, number, number]; levelY: Record<number, number> }> = {
-  E3: { position: [1.95, 0, -0.75], levelY: { 1: 0.16, 2: 0.66, 3: 1.16, 4: 1.66 } },
-  E4: { position: [0.05, 0, -2.45], levelY: { 1: 0.18, 2: 0.78, 3: 1.38 } },
+  3: { position: [1.95, 0, -0.75], levelY: { 1: 0.16, 2: 0.66, 3: 1.16, 4: 1.66 } },
+  4: { position: [0.05, 0, -2.45], levelY: { 1: 0.18, 2: 0.78, 3: 1.38 } },
 };
 export const CAMERA_LAYOUT: Record<string, { position: [number, number, number]; target: [number, number, number] }> = {
   "shelf-cam-1": { position: [2.85, 2.6, -1.15], target: [1.95, 1.0, -0.75] },
@@ -369,7 +369,7 @@ export interface PersonProfile {
 export interface EventItem {
   id: number; human_id: string | null; action: Action; camera_id: string | null;
   started_at: string | null; ended_at: string | null; recording_id: number;
-  shelf_id: string | null; levels: number | null; duration_ms: number | null;
+  shelf_id: number | null; levels: number | null; duration_ms: number | null;
 }
 export interface RecordingInfo {
   id: number; started_at: string | null; ended_at: string | null;
@@ -378,7 +378,7 @@ export interface RecordingInfo {
 }
 export interface FrameInfo {
   id: number; event_id: number; frame_index: number;
-  shelf_id: string | null; levels: number | null;
+  shelf_id: number | null; levels: number | null;
   captured_at: string | null; frame_offset_seconds: number | null;
   image_available: boolean; image_url: string | null;
 }
@@ -387,7 +387,7 @@ export interface InteractionReview {
   verdict: Verdict;
   checks: Record<"action" | "time_window" | "shelf_id" | "levels", { verdict: Verdict; reason: string }>;
   observed: {
-    contact: "yes" | "no" | "unknown"; shelf_id: string | null; levels: number | null;
+    contact: "yes" | "no" | "unknown"; shelf_id: number | null; levels: number | null;
     start_ms: number | null; end_ms: number | null;
   };
   evidence: { start_ms: number; end_ms: number; note: string; frame_indices: number[] }[];
@@ -405,7 +405,7 @@ export interface Page<T> { items: T[]; next_cursor: string | null; }
 export interface Citation {
   event_id: number; recording_id: number; action_detail_id: number | null;
   human_id: string | null; action: Action; started_at: string | null;
-  shelf_id: string | null; levels: number | null;
+  shelf_id: number | null; levels: number | null;
   frame_index: number | null; captured_at: string | null;
 }
 export interface ChatMessage { role: "user" | "assistant"; content: string; }
@@ -418,18 +418,18 @@ export interface TwinSnapshot {
   generated_at: string; data_updated_at: string | null; latest_event_id: number | null;
   persons: TwinPerson[];
   recent_interactions: { event_id: number; human_id: string | null; camera_id: string | null;
-    started_at: string | null; recording_id: number; shelf_id: string | null; levels: number | null }[];
+    started_at: string | null; recording_id: number; shelf_id: number | null; levels: number | null }[];
   cameras: { camera_id: string; last_event_id: number; last_event_at: string | null }[];
 }
 ```
 调用示例（停止即中断 SSE 连接）：
 ```ts
 const BASE = "/api/v1";
-const list = await (await fetch(`${BASE}/events?action=interaction&shelf_id=E3&levels=3&limit=20`)).json() as Page<EventItem>;
+const list = await (await fetch(`${BASE}/events?action=interaction&shelf_id=3&levels=3&limit=20`)).json() as Page<EventItem>;
 const ctrl = new AbortController();
 const resp = await fetch(`${BASE}/agent/chat`, { method: "POST", signal: ctrl.signal,
   headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-  body: JSON.stringify({ messages: history, scope: { shelf_id: "E3", levels: 3 } }) });
+  body: JSON.stringify({ messages: history, scope: { shelf_id: 3, levels: 3 } }) });
 const reader = resp.body!.getReader(); const dec = new TextDecoder(); let buf = "";
 for (;;) {
   const { done, value } = await reader.read(); if (done) break;

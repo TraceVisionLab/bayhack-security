@@ -139,7 +139,7 @@ def test_event_list_pagination_filters_and_fields(client_and_pool):
     suffix = _suffix()
     human_id = f"person-{suffix}"
     camera_id = f"cam-{suffix}"
-    shelf_id = f"S-{suffix}"
+    shelf_id = 3
     _insert_person(pool, human_id, cover=True)
     rec_file = f"recordings/{suffix}/source.mp4"
     e1 = _insert_event(pool, human_id, "in", _dt("2026-12-18T09:00:00Z"), camera_id=camera_id, recording_file=rec_file)
@@ -206,7 +206,7 @@ def test_shelf_and_levels_must_match_same_row(client_and_pool):
     client, pool = client_and_pool
     suffix = _suffix()
     human_id = f"person-{suffix}"
-    shelf_a, shelf_b = f"A-{suffix}", f"B-{suffix}"
+    shelf_a, shelf_b = 3, 4
     _insert_person(pool, human_id)
     ev = _insert_event(
         pool, human_id, "interaction", _dt("2026-12-18T10:00:00Z"),
@@ -244,7 +244,7 @@ def test_event_detail_interaction(client_and_pool):
     human_id = f"person-{suffix}"
     _insert_person(pool, human_id, cover=True)
     rec_file = f"recordings/{suffix}/clip.mp4"
-    ev = _insert_event(pool, human_id, "interaction", _dt("2026-12-18T09:10:00Z"), shelf_id=f"E-{suffix}", levels=3, recording_file=rec_file)
+    ev = _insert_event(pool, human_id, "interaction", _dt("2026-12-18T09:10:00Z"), shelf_id=3, levels=3, recording_file=rec_file)
     resp = client.get(f"/api/v1/events/{ev['event_id']}")
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -276,7 +276,7 @@ def test_event_detail_interaction(client_and_pool):
 def test_video_analysis_read_only(client_and_pool, verdict):
     client, pool = client_and_pool
     ev = _insert_event(pool, None, "interaction" if verdict else "out", _dt("2026-12-18T09:10:00Z"),
-                       shelf_id="E3", levels=3)
+                       shelf_id=3, levels=3)
     event_id = ev["event_id"]
     url = f"/api/v1/events/{event_id}"
     original = client.get(url).json()
@@ -302,7 +302,7 @@ def test_video_analysis_read_only(client_and_pool, verdict):
     level = {"inconsistent": 2, "consistent": 3}.get(verdict)
     review = {
         "verdict": verdict, "private": "internal-only",
-        "observed": {"contact": "yes", "shelf_id": "E3", "levels": level, "start_ms": 0, "end_ms": 500},
+        "observed": {"contact": "yes", "shelf_id": 3, "levels": level, "start_ms": 0, "end_ms": 500},
         "checks": {k: {"verdict": verdict if k == "levels" else "consistent", "reason": "核对依据"}
                    for k in ("action", "time_window", "shelf_id", "levels")},
         "evidence": [{"start_ms": 0, "end_ms": 500, "note": "接触货架", "frame_indices": []}],
@@ -490,3 +490,11 @@ def test_frontend_reads_are_read_only(client_and_pool):
     assert client.get(f"/api/v1/person-profiles/{human_id}").status_code == 200
     assert client.get(f"/api/v1/events/{_missing_event_id(pool)}").status_code == 404
     assert _table_counts(pool) == before
+
+
+def test_numeric_shelf_filter(client_and_pool):
+    client, _ = client_and_pool
+    for value in ("E3", "0", "-1", "3.0", "３", "2147483648", "3\n"):
+        resp = client.get("/api/v1/events", params={"shelf_id": value})
+        assert resp.status_code == 422 and resp.json()["details"][0]["field"] == "shelf_id"
+    assert client.get("/api/v1/events?shelf_id=2147483647").status_code == 200

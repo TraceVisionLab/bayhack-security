@@ -22,7 +22,7 @@ import psycopg  # noqa: E402
 
 from app.agent import tools as agent_tools  # noqa: E402
 from app.core.config import Settings  # noqa: E402
-from app.domain.validation import format_timestamp, parse_timestamp  # noqa: E402
+from app.domain.validation import MAX_SHELF_ID, format_timestamp, parse_timestamp, validate_shelf_id  # noqa: E402
 
 SERVER_NAME = "bayhack-readonly"
 SERVER_VERSION = "0.1.0"
@@ -45,7 +45,7 @@ TOOLS = [
                 "human_id": {"type": "string"},
                 "action": {"type": "string", "enum": ["in", "out", "interaction"]},
                 "camera_id": {"type": "string"},
-                "shelf_id": {"type": "string"},
+                "shelf_id": {"type": "integer", "minimum": 1, "maximum": MAX_SHELF_ID},
                 "levels": {"type": "integer", "minimum": 1, "maximum": 20},
                 "recording_id": {"type": "integer", "minimum": 1},
                 "time_from": {"type": "string", "description": "ISO 8601 UTC, inclusive"},
@@ -96,7 +96,9 @@ def _connection():
 def _parse_scope(raw: dict) -> dict:
     parsed: dict = {}
     for field in _FILTER_FIELDS:
-        if raw.get(field) is not None:
+        if field == "shelf_id" and field in raw:
+            parsed[field] = validate_shelf_id(raw[field])
+        elif raw.get(field) is not None:
             parsed[field] = raw[field]
     for field in ("time_from", "time_to"):
         if raw.get(field) is not None:

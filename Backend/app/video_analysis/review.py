@@ -13,7 +13,7 @@ YES, NO, UNKNOWN = "consistent", "inconsistent", "inconclusive"
 class Declaration:
     duration: int | None
     window: tuple[int, int] | None
-    shelf_id: str | None
+    shelf_id: int | None
     levels: int | None
     anchors: list[int]
 

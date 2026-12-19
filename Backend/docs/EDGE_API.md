@@ -70,7 +70,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| `shelf_id` | 可空字符串；为 `null` 时 `levels` 必须为 -1 且原因含 `shelf_unknown` |
+| `shelf_id` | 可空 JSON 整数（1–2147483647），不接受字符串；为 `null` 时 `levels` 必须为 -1 且原因含 `shelf_unknown` |
 | `levels` | -1（未知层）或 1–20 |
 | `review_reasons` | 必填枚举数组：`level_unknown` / `shelf_unknown` / `interaction_uncertain` / `insufficient_frames` |
 | `images` | 0–5 项 `[{file_name, captured_at}]` |

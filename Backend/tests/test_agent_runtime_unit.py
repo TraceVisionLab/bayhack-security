@@ -106,7 +106,7 @@ def test_fake_runtime_records_and_emits():
     result = fake.run_turn(
         [{"role": "user", "content": "旧问题"}],
         "新问题",
-        {"shelf_id": "E3"},
+        {"shelf_id": 3},
         TurnTrace(),
         threading.Event(),
         emitted.append,
@@ -115,7 +115,7 @@ def test_fake_runtime_records_and_emits():
     assert emitted == ["已收到，这是测试回答。"]
     assert fake.calls[0]["user_message"] == "新问题"
     assert fake.calls[0]["history"] == [{"role": "user", "content": "旧问题"}]
-    assert fake.calls[0]["scope"] == {"shelf_id": "E3"}
+    assert fake.calls[0]["scope"] == {"shelf_id": 3}
 
 
 def _event(event_type: str, data: dict) -> dict:
@@ -148,3 +148,15 @@ def test_notification_text_reads_assistant_message_skipping_reasoning():
         },
     }
     assert _notification_text(_event("assistant/message", data)) == ("你好", False)
+
+
+def test_numeric_shelf_intersection():
+    import pytest
+    from app.core.errors import ApiError
+    from tools.mcp_servers.bayhack_readonly import _intersect, _parse_scope
+
+    forced = _parse_scope({"shelf_id": 3})
+    assert _intersect({"levels": 2}, forced) == {"shelf_id": 3, "levels": 2}
+    assert _intersect({"shelf_id": 4}, forced) is None
+    with pytest.raises(ApiError):
+        _parse_scope({"shelf_id": "3"})

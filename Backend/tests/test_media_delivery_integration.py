@@ -62,14 +62,14 @@ def _insert_recording_event(pool, human_id, started, file_path):
                 recording_id = cur.fetchone()[0]
                 cur.execute(
                     "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, recording_id, shelf_id, levels, review_reasons) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, 'E3', 3, '{}'::text[]) RETURNING id",
+                    "VALUES (%s, %s, %s, %s, %s, %s, 3, 3, '{}'::text[]) RETURNING id",
                     (human_id, "interaction", "shelf-cam-1", started, started + timedelta(minutes=2) if started else None, recording_id),
                 )
                 event_id = cur.fetchone()[0]
     return recording_id, event_id
 
 
-def _insert_detail(pool, event_id, *, shelf_id="E3", levels=3, image_path=None, started=None):
+def _insert_detail(pool, event_id, *, shelf_id=3, levels=3, image_path=None, started=None):
     if image_path is None:
         stamp = timestamp_file_stem(started or _dt("2026-12-18T09:10:00Z"))
         image_path = f"action-details/{event_id}/{stamp}.jpg"

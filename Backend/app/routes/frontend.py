@@ -20,6 +20,8 @@ from ..domain.validation import (
     extract_query_params,
     format_timestamp,
     parse_action_filter,
+    MAX_SHELF_ID,
+    parse_ascii_int,
     parse_levels_filter,
     parse_optional_id_text,
     parse_pagination,
@@ -186,7 +188,10 @@ async def list_events(request: Request) -> JSONResponse:
     if camera_id is not None:
         conditions.append("e.camera_id = %s")
         params.append(camera_id)
-    shelf_id = parse_optional_id_text(query, "shelf_id")
+    shelf_id = (
+        parse_ascii_int(query["shelf_id"], "shelf_id", minimum=1, maximum=MAX_SHELF_ID)
+        if "shelf_id" in query else None
+    )
     levels = parse_levels_filter(query)
     if shelf_id is not None:
         conditions.append("COALESCE(e.shelf_id, d.shelf_id) = %s")

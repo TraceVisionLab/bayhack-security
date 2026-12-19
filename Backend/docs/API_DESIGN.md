@@ -25,7 +25,8 @@
 | 数据格式 | JSON 接口用 `application/json; charset=utf-8`；上传接口用 `multipart/form-data` |
 | 时间 | ISO 8601 UTC，必须以 `Z` 结尾，小数秒最多 3 位。响应固定输出毫秒，如 `2026-12-18T09:10:00.000Z`。其他写法返回 422 |
 | `human_id` | 建档时由服务端生成（`H{id}`），上报事件时可为 `null`（未识别）；1–100 字符、无控制字符 |
-| `camera_id`、`shelf_id` | 文本编号，1–100 字符、无控制字符；无主表，仅校验格式 |
+| `camera_id` | 文本编号，1–100 字符、无控制字符；无主表，仅校验格式 |
+| `shelf_id` | JSON 整数 1–2147483647。事件查询参数使用 ASCII 十进制数字，非法值返回 422 |
 | 层数 | 整数 1–20，自下而上；`-1` 表示层数未知。事件级 `shelf_id`/`levels`/`review_reasons` 为权威值，动作详情内同步双写 |
 | 未知 | 用 `null`，不用默认值 |
 | 请求关联 | 请求头 `X-Request-ID` 可选，缺省由服务端生成；响应头与错误体回传同一值 |
@@ -185,7 +186,7 @@
   "recording": {"started_at": "2026-12-18T09:05:00.000Z", "ended_at": "2026-12-18T09:15:00.000Z"},
   "event": {"action": "interaction", "started_at": "2026-12-18T09:06:00.000Z", "ended_at": "2026-12-18T09:12:00.000Z", "camera_id": "cam-01", "human_id": "H1"},
   "action_detail": {
-    "shelf_id": "E3",
+    "shelf_id": 3,
     "levels": 4,
     "review_reasons": [],
     "images": [{"file_name": "20261218T091000000Z.jpg", "captured_at": "2026-12-18T09:10:00.000Z"}]
@@ -198,10 +199,10 @@
 - 文件名与时间逐字一致：视频 `^\d{8}T\d{9}Z_\d{8}T\d{9}Z\.mp4$`，两段时间戳分别等于 `recording.started_at/ended_at`；图片 `^\d{8}T\d{9}Z\.(jpg|png)$`，时间戳等于该帧 `captured_at`。不一致 422 `validation_error`（reason `filename_time_mismatch`）。
 - 仅接受 MP4 容器（扩展名之外以 ffprobe 探测为准）；双视频均须可探测，时长与声明时长之差 ≤1000ms（`RECORDING_DURATION_TOLERANCE_MS`，可配）；同名双版图片均须可解码且分辨率一致。不满足 422 `invalid_media`。
 - 帧 `captured_at` 只须落在**录像**窗口内（可落在事件窗口外，事件窗口外帧仍合法），严格递增，0–5 帧。
-- `action_detail` 仅 `interaction` 必填（零帧时也必填），`in`/`out` 携带即 422 `unexpected_field_for_action`：`shelf_id` 可空字符串；`levels` 为 -1（未知层）或 1–20；`review_reasons` 必填枚举数组 `[level_unknown, shelf_unknown, interaction_uncertain, insufficient_frames]`。
+- `action_detail` 仅 `interaction` 必填（零帧时也必填），`in`/`out` 携带即 422 `unexpected_field_for_action`：`shelf_id` 可空正整数；`levels` 为 -1（未知层）或 1–20；`review_reasons` 必填枚举数组 `[level_unknown, shelf_unknown, interaction_uncertain, insufficient_frames]`。
 - 交叉校验（不一致 422 `validation_error`，reason `inconsistent_review_reasons`）：`levels=-1` ⇒ 含 `level_unknown`；帧数 <5 ⇒ 含 `insufficient_frames`；`shelf_id=null` ⇒ 含 `shelf_unknown` 且 `levels=-1`；`interaction_uncertain` 可自由声明；正常上报 `review_reasons=[]`。
 - `event.human_id` 键必须出现：非空必须已建档，未建档 422 `person_not_enrolled`；`null` 表示未识别到人物。
-- `camera_id`、`shelf_id` 仅格式校验（1–100 字符、无控制字符），不校验台账、不拒收未配置机位。
+- `camera_id`、`shelf_id` 只校验各自格式和范围，不校验台账、不拒收未配置机位。
 
 落库：单事务写 1 行 `recordings`、1 行 `events`（事件级权威 `shelf_id`/`levels`/`review_reasons`，与动作详情双写），`interaction` 按帧写 0–5 行 `action_details`（双版 `image_path`/`annotated_image_path` 与帧 `captured_at` 列）。媒体存入事件私有目录：`events/{event_id}/{original|annotated}/videos/<文件名>` 与 `events/{event_id}/{original|annotated}/keyframes/<文件名>`，并留存 `events/{event_id}/manifest.json`（仅内部审计，无下载路由）。任一步失败整包回滚并清理暂存文件。
 
@@ -256,3 +257,11 @@
 | C-05 | 代表截图尺寸不另行限制，非必传；是否必传待样本确认 |
 | C-06 | 上报无幂等键、重复上报产生新行（本期已定，沿用 B-03）；响应丢失须先对账禁止盲重传 |
 | C-07 | 货架判定为单请求整段判定；跨请求轨迹追踪、特征导出接口本期不做（非目标） |
+
+## 货架与层号接口约定
+
+- `POST /parcels/scan-records` 入库必须传数字，例如 `{"client_record_id":"in-001","parcel_no":"001","record_type":"inbound","pickup_code":"0012","shelf_id":3,"levels":2,"occurred_at":"2026-12-18T09:00:00Z"}`。层号 1–20。单号、取件码和幂等键保持字符串。出库省略位置和取件码。
+- 单号查询、扫码结果和丢件锚点中有值的位置字段（含 `current_shelf_id` 和 `current_levels`）均返回整数。出库后当前位置为空。
+- `GET /events?shelf_id=3&levels=2` 按整数匹配事件，未知层可用 `levels=-1` 筛选。详情和帧位置同样为整数或 null。
+- 两种对话入口的 `scope.shelf_id` 及 MCP 列表工具的货架号须传 JSON 正整数，`scope.levels` 为 1–20。流式引用和历史消息使用相同位置类型。
+- 视频复核的 `observed.shelf_id` 为可确认的数字货架号或 null。混合字母标牌不能截取数字，`checks.shelf_id` 仍为判定对象。

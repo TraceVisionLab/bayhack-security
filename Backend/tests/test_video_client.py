@@ -90,7 +90,7 @@ def test_interaction_schema_matches_prompt_and_evidence():
     assert not schema["additionalProperties"]
     fields = schema["properties"]
     assert fields["levels"]["type"] == ["integer", "null"]
-    assert fields["shelf_id"]["type"] == ["string", "null"]
+    assert fields["shelf_id"]["type"] == ["integer", "null"]
     evidence = fields["evidence"]["items"]
     assert not evidence["additionalProperties"]
     assert set(evidence["required"]) == {"note", "start_ms", "end_ms"}

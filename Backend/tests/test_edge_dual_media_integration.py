@@ -49,7 +49,7 @@ def _frame_name(ms):
     return f"20261219T090000{ms:03d}Z.jpg"
 
 
-def _detail(n_frames, shelf_id="E3", levels=3, reasons=None):
+def _detail(n_frames, shelf_id=3, levels=3, reasons=None):
     if reasons is None:
         reasons = [] if n_frames == 5 else ["insufficient_frames"]
     return {
@@ -197,12 +197,12 @@ def test_interaction_five_frames_succeeds(client, video_bytes):
     (shelf_id, levels, reasons), file_path, ann_path, details = _fetch_event(
         client, data["event_id"]
     )
-    assert (shelf_id, levels, reasons) == ("E3", 3, [])
+    assert (shelf_id, levels, reasons) == (3, 3, [])
     assert len(details) == 5
     root = Path(client.app.state.settings.media_root)
     for image_path, ann_image_path, captured_at, d_shelf, d_levels in details:
         assert captured_at is not None
-        assert (d_shelf, d_levels) == ("E3", 3)
+        assert (d_shelf, d_levels) == (3, 3)
         assert "/original/keyframes/" in image_path
         assert "/annotated/keyframes/" in ann_image_path
         assert (root / image_path).exists()

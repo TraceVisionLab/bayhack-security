@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from ..core.errors import ApiError
 
 FEATURE_DIMENSIONS = 512
+MAX_SHELF_ID = 2_147_483_647
 ACTIONS = ("in", "out", "interaction")
 
 _TIMESTAMP_RE = re.compile(
@@ -59,6 +60,14 @@ def format_timestamp(value: datetime) -> str:
 def timestamp_file_stem(value: datetime) -> str:
     utc = value.astimezone(timezone.utc)
     return utc.strftime("%Y%m%dT%H%M%S") + f"{utc.microsecond // 1000:03d}Z"
+
+
+def validate_shelf_id(value: object, field: str = "shelf_id") -> int:
+    if type(value) is not int or not 1 <= value <= MAX_SHELF_ID:
+        raise _validation(
+            f"{field} must be an integer between 1 and {MAX_SHELF_ID}", field, "out_of_range"
+        )
+    return value
 
 
 def validate_id_text(value: object, field: str) -> str:
@@ -311,7 +320,7 @@ def parse_ascii_int(
     minimum: int = 0,
     maximum: int = INT64_MAX,
 ) -> int:
-    if not isinstance(value, str) or not _ASCII_DIGITS_RE.match(value):
+    if not isinstance(value, str) or not _ASCII_DIGITS_RE.fullmatch(value):
         raise _validation(
             f"{field} must be a non-negative integer", field, "invalid_integer"
         )

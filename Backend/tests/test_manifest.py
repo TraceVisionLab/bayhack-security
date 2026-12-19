@@ -15,7 +15,7 @@ def _frame(index):
     }
 
 
-def _base_interaction(frames=5, reasons=None, shelf_id="E3", levels=3):
+def _base_interaction(frames=5, reasons=None, shelf_id=3, levels=3):
     if reasons is None:
         reasons = [] if frames == 5 else ["insufficient_frames"]
     return {
@@ -45,7 +45,7 @@ def test_parse_interaction_manifest_ok():
     assert spec.action == "interaction"
     assert spec.action_detail is not None
     assert spec.action_detail.levels == 3
-    assert spec.action_detail.shelf_id == "E3"
+    assert spec.action_detail.shelf_id == 3
     assert spec.action_detail.review_reasons == []
     assert len(spec.action_detail.images) == 5
 
@@ -225,3 +225,10 @@ def test_unknown_fields_rejected():
     with pytest.raises(ApiError) as exc:
         parse_manifest(raw)
     assert exc.value.code == "validation_error"
+
+
+@pytest.mark.parametrize("bad", ["3", "E3", True, 1.0, 0, -1, 2147483648])
+def test_bad_shelf_id(bad):
+    with pytest.raises(ApiError) as error:
+        parse_manifest(_base_interaction(shelf_id=bad))
+    assert error.value.details[0]["field"] == "action_detail.shelf_id"

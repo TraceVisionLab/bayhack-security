@@ -14,6 +14,7 @@ from .validation import (
     require_object,
     timestamp_file_stem,
     validate_id_text,
+    validate_shelf_id,
 )
 
 VIDEO_FILE_RE = re.compile(r"^(\d{8}T\d{9}Z)_(\d{8}T\d{9}Z)\.mp4$")
@@ -34,7 +35,7 @@ class FrameSpec:
 
 @dataclass(frozen=True)
 class ActionDetailSpec:
-    shelf_id: str | None
+    shelf_id: int | None
     levels: int
     review_reasons: list[str]
     images: list[FrameSpec]
@@ -160,7 +161,7 @@ def parse_manifest(raw: object) -> ManifestSpec:
     shelf_id = (
         None
         if shelf_raw is None
-        else validate_id_text(shelf_raw, "action_detail.shelf_id")
+        else validate_shelf_id(shelf_raw, "action_detail.shelf_id")
     )
     levels = detail["levels"]
     if (

@@ -18,6 +18,7 @@ from .routes.media import router as media_router
 from .routes.parcels import router as parcels_router
 from .routes.profiles import router as profiles_router
 from .routes.agent import router as agent_router
+from .routes.db_query import router as db_query_router
 
 
 def create_app(
@@ -59,6 +60,7 @@ def create_app(
     app.include_router(events_router)
     app.include_router(parcels_router)
     app.include_router(agent_router)
+    app.include_router(db_query_router)
 
     @app.get("/health", include_in_schema=False)
     async def health(request: Request) -> JSONResponse:

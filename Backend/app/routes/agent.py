@@ -40,6 +40,7 @@ from ..domain.validation import (
     parse_timestamp,
     require_fields,
     validate_id_text,
+    validate_shelf_id,
 )
 
 router = APIRouter(
@@ -246,7 +247,9 @@ def _validate_scope(raw) -> tuple[dict, dict]:
         raise _validation("scope must be an object", "scope", "invalid_type")
     forbid_unknown_fields(raw, _SCOPE_FIELDS, "scope")
     parsed: dict = {}
-    for field in ("human_id", "camera_id", "shelf_id"):
+    if "shelf_id" in raw:
+        parsed["shelf_id"] = validate_shelf_id(raw["shelf_id"], "scope.shelf_id")
+    for field in ("human_id", "camera_id"):
         if field in raw:
             parsed[field] = validate_id_text(raw[field], field)
     if "action" in raw:
