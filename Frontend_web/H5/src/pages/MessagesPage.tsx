@@ -11,9 +11,13 @@ export default function MessagesPage() {
   const navigate = useNavigate();
   const { mode } = useStation();
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const [levelFilter, setLevelFilter] = useState<"all" | "critical" | "warning" | "info" | "unread">("all");
   const alarms = useLoad((signal) => listAlarms(signal), [mode]);
   const items = alarms.data ?? [];
-  const unread = items.filter((a) => !a.read && !readIds.has(a.message_id)).length;
+  const isUnread = (a: (typeof items)[number]) => !a.read && !readIds.has(a.message_id);
+  const visible = items.filter((a) =>
+    levelFilter === "all" ? true : levelFilter === "unread" ? isUnread(a) : a.level === levelFilter);
+  const unread = items.filter(isUnread).length;
 
   const open = (messageId: string, eventId: string | null, cameraId: string) => {
     setReadIds((prev) => new Set(prev).add(messageId));
@@ -36,15 +40,26 @@ export default function MessagesPage() {
       </header>
       <main className="page__content">
         <p className="notice"><MessageSquareText size={15} aria-hidden /> 报警、离线与区域事件统一在这里汇总;点击条目定位到对应事件或设备。</p>
+        {alarms.data && items.length > 0 && (
+          <div className="chip-row" role="tablist" aria-label="消息分类">
+            {([["all", "全部"], ["unread", "未读"], ["critical", "严重"], ["warning", "提醒"], ["info", "一般"]] as const).map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={levelFilter === key}
+                className={"chip" + (levelFilter === key ? " is-active" : "")}
+                onClick={() => setLevelFilter(key)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {alarms.error ? (
           <div className="card"><ErrorState error={alarms.error} title="消息读取失败" onRetry={alarms.reload} /></div>
         ) : !alarms.data ? (
           <div className="card"><Spinner label="正在读取消息…" /></div>
-        ) : items.length === 0 ? (
-          <div className="card"><EmptyState title="暂无消息" detail="新的报警与事件会显示在这里。" /></div>
+        ) : visible.length === 0 ? (
+          <div className="card"><EmptyState title={items.length === 0 ? "暂无消息" : "没有符合条件的消息"} detail={items.length === 0 ? "新的报警与事件会显示在这里。" : "换个分类看看。"} /></div>
         ) : (
           <ul className="message-list">
-            {items.map((alarm) => {
+            {visible.map((alarm) => {
               const isRead = alarm.read || readIds.has(alarm.message_id);
               return (
                 <li key={alarm.message_id}>

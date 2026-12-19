@@ -183,9 +183,19 @@ export default function DeviceDetailPage() {
               </div>
               {mainRecording ? (
                 <>
-                  <input type="range" className="scrubber" min={0} max={duration} step={1000}
-                    value={scrubMs ?? 0} aria-label="播放进度"
-                    onChange={(e) => setScrubMs(Number(e.target.value))} />
+                  <div className="play-scrub">
+                    <input type="range" className="scrubber" min={0} max={duration} step={1000}
+                      value={scrubMs ?? 0} aria-label="播放进度"
+                      onChange={(e) => setScrubMs(Number(e.target.value))} />
+                    {events.map((e) => (
+                      <button key={e.event_id} type="button"
+                        className={"play-tick " + (e.observation_status === "candidate" ? "is-candidate" : "is-observed")}
+                        style={{ left: `${duration ? (e.start_offset_ms / duration) * 100 : 0}%` }}
+                        aria-label={`${eventTypeLabel(e.event_type)} ${rangeLabel(e.start_offset_ms, e.end_offset_ms)}`}
+                        title={`${eventTypeLabel(e.event_type)} · ${rangeLabel(e.start_offset_ms, e.end_offset_ms)}`}
+                        onClick={() => setScrubMs(e.start_offset_ms)} />
+                    ))}
+                  </div>
                   <div className="scrubber__labels mono">
                     <span>{offsetLabel(scrubMs ?? 0)}</span>
                     <span>{rangeLabel(0, duration)}</span>
