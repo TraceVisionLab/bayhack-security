@@ -3,3 +3,5 @@ uvicorn[standard]==0.32.1
 psycopg[binary,pool]==3.2.3
 Pillow==11.0.0
 python-multipart==0.0.12
+deepseek-harness-sdk==0.3.0rc2
+httpx==0.28.1

@@ -646,7 +646,14 @@ p { margin: 0; }
 }
 .composer__note { text-align: center; color: var(--silver-faint); font-size: 11px; }
 
-/* twin — porcelain panels around a bright architectural stage */
+/* twin, embedded — a tab page like the others: the station twin page (<repo>/3D_generation) fills the space
+   between the tab header and the bottom nav; the strip under the frame keeps its timeline clear of the nav orb */
+.page--twin3d { display: flex; flex-direction: column; height: 100dvh; min-height: 0; padding-bottom: calc(var(--nav-h) + var(--safe-b)); }
+.twin3d { position: relative; flex: 1; min-height: 0; padding-bottom: 10px; background: #fff; }
+.twin3d__frame { display: block; width: 100%; height: 100%; border: 0; }
+.twin3d__cover { position: absolute; inset: 0; display: grid; place-items: center; background: #eef1f5; }
+
+/* twin — porcelain panels around a bright architectural stage (pages/TwinPage.tsx, not routed) */
 .twin__layout { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 4px; max-width: 1180px; margin: 0 auto; width: 100%; }
 .twin__panel {
   border-radius: var(--radius); border: 1px solid var(--line); padding: 15px;

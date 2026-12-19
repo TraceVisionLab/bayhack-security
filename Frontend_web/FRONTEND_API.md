@@ -1,6 +1,5 @@
 # 前端接口文档（Agent 对话 + 视频 + 3D 孪生）
-> 依据：`Backend/docs/DATABASE_DESIGN.md`（4 张表，唯一权威）、`API_DESIGN.md` 与 `openapi.yaml`（已有 3 个边缘接口）。
-> 本文档只新增前端只读面；已有边缘接口路径、字段与语义不变，前端不调用它们。持久化字段只能来自 `person_profiles`、`events`、`action_details`、`recordings`，不新增表、不新增列。
+> 事件原始字段仍来自四张核心表。迁移 005 的视频分析结果仅在事件详情单独展示，见 3.2。数据定义见 [数据库设计](../Backend/docs/DATABASE_DESIGN.md)。
 
 ## 1. 总览
 ### 1.1 Base URL 与通用约定
@@ -27,7 +26,7 @@
 | 方法 + 路径 | 用途 | 调用页面 |
 | --- | --- | --- |
 | `GET /events` | 事件列表（筛选 + 游标分页） | 首页、事件列表、实时预览降级 |
-| `GET /events/{event_id}` | 事件详情：事件 + 录像 + 关键帧 + 人物封面可用性 | 事件详情、孪生深链、AI 追溯证据卡 |
+| `GET /events/{event_id}` | 事件、录像、关键帧、人物封面可用性与可空的视频分析 | 事件详情、孪生深链、AI 追溯证据卡 |
 | `GET /person-profiles` | 人物列表（不含特征向量） | 首页人物区、我的 |
 | `GET /person-profiles/{human_id}` | 人物详情：档案 + 最近事件派生信息 | 事件详情人物入口、AI 追溯 |
 | `GET /home/summary` | 首页汇总：计数聚合 + 最近事件 | 首页 |
@@ -37,6 +36,9 @@
 | `POST /agent/chat` | Agent 对话（SSE 流式） | AI 追溯 |
 | `GET /twin/snapshot` | 孪生快照：派生在场、近期交互、摄像头清单 | 3D 孪生、首页 |
 | `GET /twin/events` | 孪生增量事件（轮询用） | 3D 孪生 |
+| `POST /parcels/scan-records` | 快递员扫码上报：入库登记单号/取件码/货架号/层号（自动建档），出库只报单号；`client_record_id` 幂等 | 快递员扫码端/管理端 |
+| `GET /parcels/{parcel_no}` | 单号查询：派生状态、当前位置（货架+层号）、取件码与升序流水 | 包裹查询 |
+| `POST /parcels/lost-search` | 丢失收敛（纯只读）：锚点窗口内已知人物候选 + 未知事件单列 + 覆盖计数 | 丢失追踪（候选不作责任结论） |
 
 ## 2. 字段字典
 ### 2.1 持久化字段映射（API 字段名与列名一致；「可空」指可为 null）
@@ -155,6 +157,7 @@
       "image_url": "/api/v1/events/21/action-details/31/media"
     }
   ],
+  "video_analysis": null,
   "person": {
     "human_id": "person-a-001", "cover_available": true,
     "cover_url": "/api/v1/person-profiles/person-a-001/cover/media"
@@ -162,6 +165,38 @@
 }
 ```
 （示例帧只列第 1 帧，实际 interaction 恒为 5 帧。`recording.offset_seconds` 为计算字段，定位公式见 4.1。）
+#### 3.2.1 视频分析
+
+`video_analysis` 是与 `event` 同级的只读字段。无任务时为 null。处理中可间隔数秒重读详情，进入终态即停。查询不会启动推理。H5 页面本次没有改动，包裹候选和排序仍使用原事件。
+
+| status | description | interaction_review | error_code | finished_at |
+| --- | --- | --- | --- | --- |
+| pending / running | null | null | null | null |
+| completed | 中文描述 | 仅交互有值 | null | UTC 完成时间 |
+| failed | null | null | 例如 model_timeout | UTC 完成时间 |
+
+以下为成功的交互分析对象示例。原事件上报第 3 层，模型观察到第 2 层。四项和总体 verdict 取 consistent（一致）、inconsistent（明确矛盾）或 inconclusive（证据不足）。未知观察值为 null。回放定位用 `evidence[].start_ms / 1000` 秒，时间以录像开头为零点。frame_indices 关联现有 frames 的 frame_index。内容按纯文本呈现。
+
+```json
+{
+  "status": "completed",
+  "description": "画面中一人伸手接触第二层纸箱后收回。",
+  "interaction_review": {
+    "verdict": "inconsistent",
+    "checks": {
+      "action": {"verdict":"consistent","reason":"可见手接触货架或架上物品。"},
+      "time_window": {"verdict":"consistent","reason":"接触与上报时间窗重合。"},
+      "shelf_id": {"verdict":"inconclusive","reason":"货架编号缺少可核对的声明或清晰画面。"},
+      "levels": {"verdict":"inconsistent","reason":"层号上报为 3，画面观察为 2。"}
+    },
+    "observed": {"contact":"yes","shelf_id":null,"levels":2,"start_ms":3250,"end_ms":5250},
+    "evidence": [{"start_ms":3250,"end_ms":5250,"note":"手接触纸箱。","frame_indices":[3]}]
+  },
+  "error_code": null,
+  "finished_at": "2026-12-18T09:10:24.000Z"
+}
+```
+
 ### 3.3 人物列表与详情
 `GET /person-profiles`：1.2 游标分页（按 `person_profiles.id` 倒序），可按 `human_id` 精确筛选；列表项为 `id`、`human_id`、`first_seen_at`、`cover_available`、`cover_url` 及三个 `latest_*` 与 `event_count`（计算字段，见 2.2），**不含 feature**。`GET /person-profiles/{human_id}`：不存在 404；响应为列表项全字段另加 `recent_events`（该人按 `events.id` 倒序前 10 条，字段同 3.1，无则 `[]`）。
 ### 3.4 首页汇总 `GET /home/summary`
@@ -198,14 +233,27 @@
 
 ## 5. Agent 对话接口
 ### 5.1 无状态流式对话 `POST /agent/chat`
-没有会话与消息持久化表：**前端持有全部历史、每次全量传入**，服务端不保存会话、不提供历史列表，刷新后由前端自行恢复或丢弃。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，口径同 3.1；出现其他字段 422）。响应 `text/event-stream`，四类 SSE 事件（每条 `data` 为一行 JSON）：
+本无状态入口不读写任何会话表：**前端持有全部历史、每次全量传入**，刷新后由前端自行恢复或丢弃。需要服务端持久化的会话见 5.1.1（双入口并存，历史真源以所选入口为准）。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，口径同 3.1；出现其他字段 422）。响应 `text/event-stream`，四类 SSE 事件（每条 `data` 为一行 JSON）：
 | 事件名 | `data` 结构 | 说明 |
 | --- | --- | --- |
 | `delta` | `{"text":"增量文本"}` | 逐段追加到当前回答气泡 |
 | `citation` | `{"citation":{…}}` | 一条结构化引用（结构见 5.3），可与文本交错到达，据此渲染证据卡 |
 | `done` | `{"finish_reason":"stop","citation_count":2}` | 正常结束，收尾并显示引用数 |
 | `error` | `{"code","message","request_id"}` | 生成失败，结构同第 1 节错误体（如 503 `dependency_unavailable`） |
-停止：前端直接中断连接（`AbortController.abort()` 或取消读取流），服务端检测断开即停，本轮不持久化，已收文本标注「已停止」，不另设停止接口。超时：请求发出 30 秒无任何事件提示「助手响应超时，请重试」并中断；已出文本后 30 秒无增量提示「生成中断」并保留已收内容。收到 `error` 显示 `message` 并提供用同一份 `messages` 重试，不把错误文本当结论。
+停止：前端直接中断连接（`AbortController.abort()` 或取消读取流），服务端检测断开即停；无状态入口本轮不持久化，已收文本标注「已停止」；有状态入口保存已收部分文本（见 5.1.1），不另设停止接口。超时：请求发出 30 秒无任何事件提示「助手响应超时，请重试」并中断；已出文本后 30 秒无增量提示「生成中断」并保留已收内容。收到 `error` 显示 `message` 并提供用同一份 `messages` 重试，不把错误文本当结论。
+### 5.1.1 有状态会话接口（服务端持久化，`add-agent-conversation`）
+与 5.1 并存；会话与消息存 `agent_sessions`/`agent_messages`（迁移 004），MVP 单用户、无鉴权。列表按 `id` 倒序游标分页（口径同 1.2）；历史按 `id` 升序、用 `after_id` 续拉（本端点例外）。
+
+| 方法+路径 | 说明 |
+| --- | --- |
+| `POST /agent/sessions` | 建会话，请求 `{"title":string?}`（缺省 `null`；首轮后缺省标题取首条用户消息前 50 字），201 返回 `{"id","title","created_at","updated_at"}` |
+| `GET /agent/sessions?cursor&limit` | 会话列表（默认 20、上限 100）：`{"items":[...],"next_cursor"}` |
+| `GET /agent/sessions/{id}` | 会话详情；不存在 404 `not_found` |
+| `GET /agent/sessions/{id}/messages?after_id&limit` | 历史（默认 100、上限 100）：`items` 为 `{"id","role","content","citations","created_at"}` |
+| `POST /agent/sessions/{id}/chat` | 提交一轮：`{"message":必填非空字符串,"scope"?}`（口径同 5.1）；SSE 同四类事件，`done` 额外含 `session_id` 与助手消息 `message_id` |
+
+注意：同一会话同时只允许一轮进行中，冲突 409 `session_busy`（不入队）；断开即停，已收部分文本落库为助手消息（`citations` 为 `[]`）；运行时不可用时建流前返回 503 `dependency_unavailable`，会话读写不受影响。
+
 ### 5.2 Agent 内部只读工具清单（服务端内部实现，非对外接口）
 | 工具 | 入参 | 出参（对应表字段） |
 | --- | --- | --- |
@@ -302,10 +350,10 @@ export const CAMERA_LAYOUT: Record<string, { position: [number, number, number];
 | --- | --- |
 | 告警推送、等级、未读标记、离线汇总 | 「消息」页改用最近事件列表（动作+时间+货架层），标题「最近事件」，不显示等级与未读数 |
 | 人工核查保存、确认/排除结论、审核记录列表与搜索 | 事件详情只读展示事件与关键帧；核查区隐藏，或置灰并注明「本期不支持保存」，备注不发请求 |
-| 会话持久化、历史会话列表、计划确认步骤 | 历史只存前端内存/本地存储；去掉历史入口与计划卡，提问后直接流式作答 |
+| 计划确认步骤 | 会话持久化与历史会话列表已由 5.1.1 提供（服务端为真源）；计划卡仍不支持，提问后直接流式作答 |
 | 设备在线/离线、信号、固件、存储容量、分组 | 只列编号（事件去重）与最近事件时间，不显示任何状态徽标 |
 | 云台、语音对讲、抓拍指令、直播预览 | 只保留录像回放与事件列表，预览用最新录像代替，控制按钮不渲染 |
-| 包裹单号查询、丢失追踪结论、多模态复核结论、连续轨迹定位 | 追溯只答事件事实并带引用、无单号入口、不做取件/丢失归因；孪生只按事件点位呈现人物 |
+| 丢失追踪责任结论、连续轨迹定位 | 视频分析仅供回放核查，不参与候选排序，不证明取走包裹，不认定责任 |
 
 ## 8. TypeScript 类型与调用示例
 类型与第 2、3 节字典一一对应（`id` 为 number、`levels` 为整数），前端可直接抄：
@@ -334,9 +382,24 @@ export interface FrameInfo {
   captured_at: string | null; frame_offset_seconds: number | null;
   image_available: boolean; image_url: string | null;
 }
+export type Verdict = "consistent" | "inconsistent" | "inconclusive";
+export interface InteractionReview {
+  verdict: Verdict;
+  checks: Record<"action" | "time_window" | "shelf_id" | "levels", { verdict: Verdict; reason: string }>;
+  observed: {
+    contact: "yes" | "no" | "unknown"; shelf_id: string | null; levels: number | null;
+    start_ms: number | null; end_ms: number | null;
+  };
+  evidence: { start_ms: number; end_ms: number; note: string; frame_indices: number[] }[];
+}
+export type VideoAnalysis =
+  | { status: "pending" | "running"; description: null; interaction_review: null; error_code: null; finished_at: null }
+  | { status: "failed"; description: null; interaction_review: null; error_code: string; finished_at: string }
+  | { status: "completed"; description: string; interaction_review: InteractionReview | null; error_code: null; finished_at: string };
 export interface EventDetail {
   event: EventItem; recording: RecordingInfo; frames: FrameInfo[];
   person: { human_id: string; cover_available: boolean; cover_url: string | null } | null;
+  video_analysis: VideoAnalysis | null;
 }
 export interface Page<T> { items: T[]; next_cursor: string | null; }
 export interface Citation {

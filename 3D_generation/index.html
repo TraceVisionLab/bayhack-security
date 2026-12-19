@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 嵌入这个页面的一方（H5 的 /twin）靠这个标记确认框里加载出来的是本页面 -->
+<meta name="station-twin" content="1">
+<title>驿站数字孪生</title>
+<script>if (window.self !== window.top) document.documentElement.classList.add('embedded');</script>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; font: 13px/1.5 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; color: #1f2937; background: #eef1f5; }
+  #view { position: fixed; left: 0; right: 0; top: 0; bottom: var(--tl, 190px); }
+
+  /* 场景里的文字标签 */
+  .labels { position: absolute; inset: 0; pointer-events: none; }
+  .tag { padding: 2px 7px; border-radius: 4px; font-size: 12px; white-space: nowrap; background: rgba(255,255,255,.92); border: 1px solid #cbd5e1; }
+  .tag.small { font-size: 11px; padding: 1px 5px; }
+  .tag.estimate { color: #9a3412; border-color: #fdba74; }
+  .tag.shelf { font-weight: 600; background: #1f2937; color: #fff; border: 0; }
+  .tag.cam { color: var(--c); border-color: var(--c); font-weight: 600; }
+  .tag.cam.can-play { pointer-events: auto; cursor: pointer; padding-left: 19px; }
+  .tag.cam.can-play::before { content: ''; position: absolute; left: 8px; top: 50%; margin-top: -4px; border: 4px solid transparent; border-left: 6px solid currentColor; border-right: 0; }
+  .tag.cam.can-play:hover, .tag.cam.on { background: var(--c); color: #fff; }
+  .tag.person { background: #1d4ed8; color: #fff; border: 0; }
+  .tag.person.ghost { background: rgba(255,255,255,.92); color: #475569; border: 1px dashed #94a3b8; }
+  .tag.path { font-size: 11px; padding: 1px 6px; color: #334155; }
+  .tag.path.infer { border-style: dashed; border-color: #94a3b8; color: #475569; }
+
+  /* 通用控件 */
+  .panel { position: fixed; background: rgba(255,255,255,.95); border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 6px 24px rgba(15,23,42,.08); }
+  button { font: inherit; font-size: 12px; padding: 4px 9px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #1f2937; cursor: pointer; }
+  button:hover { border-color: #94a3b8; }
+  .btns { display: flex; flex-wrap: wrap; gap: 5px; }
+  .seg button.on { background: #1f2937; border-color: #1f2937; color: #fff; }
+  .chip { border-radius: 999px; color: #64748b; }
+  .chip::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #cbd5e1; vertical-align: 1px; }
+  .chip.on { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+  .chip.on::before { background: #2563eb; }
+  .plain { border: 0; background: none; padding: 2px 6px; color: #64748b; }
+  .plain:hover { background: #f1f5f9; color: #0f172a; }
+  .muted { margin: 6px 0 0; font-size: 12px; color: #94a3b8; }
+
+  /* 左上：场景和显示设置 */
+  #top { top: 16px; left: 16px; width: 288px; max-height: calc(100% - var(--tl, 190px) - 32px); overflow-y: auto; padding: 12px 14px; }
+  .top-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  h1 { margin: 0; font-size: 15px; }
+  /* 被别的页面嵌进去时（html.embedded）外层已经有页面名，面板上改写它自己管什么 */
+  .when-embedded, html.embedded .when-solo { display: none; }
+  html.embedded .when-embedded { display: inline; }
+  #top.folded .top-body { display: none; }
+  .field { display: grid; grid-template-columns: 30px 1fr; gap: 8px; margin-bottom: 9px; }
+  .field > span { color: #94a3b8; font-size: 12px; line-height: 27px; }
+  .legend { display: flex; gap: 10px; margin: -3px 0 9px 38px; font-size: 11px; color: #64748b; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  form { display: flex; gap: 5px; }
+  input[type=text] { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid #cbd5e1; }
+  button.soft { background: #fff7ed; border-color: #fdba74; color: #c2410c; }
+  .miss { margin: 5px 0 0; font-size: 12px; color: #b91c1c; }
+  .src-note { margin: 4px 0 0; font-size: 11px; color: #64748b; font-variant-numeric: tabular-nums; }
+  .src-note:empty { display: none; }
+  .src-note.bad { color: #b91c1c; }
+  #src-new { margin-top: 5px; }
+
+  /* 右侧：选中的包裹 */
+  #side { position: fixed; top: 16px; right: 16px; bottom: calc(var(--tl, 190px) + 16px); width: 300px; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
+  #side .panel { position: static; pointer-events: auto; }
+  #info { padding: 12px 14px; }
+  .info-head { font-weight: 600; margin-bottom: 6px; padding-right: 22px; }
+  #info-close { position: absolute; top: 9px; right: 8px; padding: 0 6px; font-size: 17px; line-height: 22px; pointer-events: auto; }
+  .info-sub { margin: 10px 0 4px; font-size: 12px; color: #64748b; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; font-size: 13px; }
+  dt { color: #64748b; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .session-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .session-row b { flex: none; width: 46px; font-size: 12px; }
+  .session-link { flex: 1; position: relative; padding-left: 20px; text-align: left; color: var(--c); border-color: var(--c); }
+  .session-link::before { content: ''; position: absolute; left: 8px; top: 50%; margin-top: -4px; border: 4px solid transparent; border-left: 6px solid currentColor; border-right: 0; }
+  .session-link:hover { background: var(--c); color: #fff; border-color: var(--c); }
+  .session-link.wide { display: block; width: 100%; margin-top: 10px; }
+  /* 后端的一条事件：人物封面、关键帧 */
+  dd.who { display: flex; align-items: center; gap: 6px; }
+  dd.who img { width: 26px; height: 36px; border-radius: 3px; object-fit: cover; }
+  .frames { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .frames button { padding: 0; border: 0; border-radius: 4px; overflow: hidden; aspect-ratio: 480 / 852; background: #e2e8f0; cursor: zoom-in; }
+  .frames img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  #shot { position: fixed; inset: 0; z-index: 20; margin: 0; display: grid; place-items: center; align-content: center; gap: 8px; background: rgba(15,23,42,.84); cursor: zoom-out; }
+  #shot img { max-width: 92vw; max-height: 84vh; border-radius: 8px; }
+  #shot figcaption { color: #e2e8f0; font-size: 12px; }
+  #toast { position: fixed; z-index: 21; top: 14px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 8px; background: rgba(15,23,42,.88); color: #fff; font-size: 12px; white-space: nowrap; }
+
+  /* 机位视角：中间一个和录像同比例的取景框，框外压暗。框里默认是孪生的画面（透明，露出下面的三维画面），可以换成录像或把录像半透明叠上去 */
+  #camview { position: fixed; left: 0; right: 0; top: 0; bottom: var(--tl, 190px); overflow: hidden; pointer-events: none; }
+  body.cam #top { display: none; }
+  .cv-frame { position: absolute; border-radius: 8px; outline: 2px solid var(--c, #fff); box-shadow: 0 0 0 200vmax rgba(15,23,42,.74); overflow: hidden; }
+  .cv-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: 0; transition: opacity .18s; }
+  #camview[data-look=video] video { opacity: 1; pointer-events: auto; cursor: pointer; }
+  #camview[data-look=mix] video { opacity: .5; }
+  .cam-out { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 0 16px; text-align: center; background: rgba(15,23,42,.8); color: #e2e8f0; font-size: 12px; }
+  #camview[data-look=twin] .cam-out { display: none; }
+  .cv-bar-wrap { position: absolute; left: 0; display: flex; justify-content: center; padding: 0 8px; }
+  .cv-bar { position: static; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; padding: 6px 8px; pointer-events: auto; white-space: nowrap; }
+  .cv-bar .btns { flex-wrap: nowrap; gap: 0; }
+  .cv-bar .btns button { border-radius: 0; margin-left: -1px; }
+  .cv-bar .btns button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .cv-bar .btns button:last-child { border-radius: 0 6px 6px 0; }
+  .cv-bar .btns button.on { position: relative; }
+  #cv-cams button.on { background: var(--c); border-color: var(--c); color: #fff; }
+
+  /* 底部：时间线 */
+  #timeline { left: 0; right: 0; bottom: 0; padding: 10px 16px 12px; border-radius: 0; border-width: 1px 0 0; box-shadow: 0 -4px 16px rgba(15,23,42,.05); background: #fff; }
+  .tl-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 6px; }
+  #tl-play { position: relative; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: #1f2937; border-color: #1f2937; }
+  #tl-play::before { content: ''; position: absolute; left: 10px; top: 7px; border: 6px solid transparent; border-left: 10px solid #fff; border-right: 0; }
+  #tl-play.on::before { left: 8px; top: 7px; width: 4px; height: 12px; border: 0; border-left: 3px solid #fff; border-right: 3px solid #fff; }
+  #tl-time { min-width: 50px; font-variant-numeric: tabular-nums; }
+  .tl-help { position: relative; }
+  .tl-help summary { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #cbd5e1; color: #64748b; font-size: 12px; line-height: 20px; text-align: center; cursor: pointer; list-style: none; }
+  .tl-help summary::-webkit-details-marker { display: none; }
+  .tl-help[open] summary { background: #1f2937; border-color: #1f2937; color: #fff; }
+  .tl-help ul { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 2; margin: 0; padding: 8px 12px; list-style: none; display: grid; gap: 5px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; box-shadow: 0 6px 24px rgba(15,23,42,.12); font-size: 12px; color: #475569; white-space: nowrap; }
+  .tl-help li { display: flex; align-items: center; gap: 8px; }
+  .tl-help i { flex: none; width: 24px; height: 10px; border-radius: 3px; background: #2563eb; }
+  .tl-help i.k-seen { opacity: .3; }
+  .tl-help i.k-hid { height: 6px; border-radius: 0; background: repeating-linear-gradient(135deg, #2563eb 0 2px, transparent 2px 5px); opacity: .55; }
+  .tl-help i.k-dash { height: 0; border-radius: 0; background: none; border-top: 2px dashed #94a3b8; }
+  .tl-help i.k-warn { width: 8px; height: 8px; margin: 0 8px; border-radius: 50%; background: #f59e0b; }
+  .tl-help i.k-open { background: #fff; box-shadow: inset 0 0 0 1.5px #2563eb; }
+  .tl-sync { display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; color: #64748b; }
+  .tl-sync button { padding: 1px 7px; }
+  .tl-body { position: relative; cursor: ew-resize; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .tl-row { display: grid; grid-template-columns: 104px 1fr; align-items: center; height: 22px; border-radius: 6px; }
+  .tl-row.cam { height: 18px; }
+  .tl-row.person.on { background: #f1f5f9; }
+  .tl-label { height: 100%; padding: 0 6px; border: 0; background: none; text-align: left; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-row.person.on .tl-label { color: #0f172a; font-weight: 600; }
+  .tl-label.can-play { position: relative; padding-left: 16px; color: var(--c); font-weight: 600; }
+  .tl-label.can-play::before { content: ''; position: absolute; left: 6px; top: 50%; margin-top: -4px; border: 4px solid transparent; border-left: 6px solid currentColor; border-right: 0; }
+  .tl-label.can-play:hover, .tl-label.can-play.on { text-decoration: underline; }
+  .tl-track { position: relative; height: 100%; overflow: hidden; }
+  .tl-track i { font-style: normal; }
+  .clip { position: absolute; top: 6px; bottom: 6px; border-radius: 3px; background: var(--c); opacity: .18; }
+  .bar { position: absolute; top: 3px; bottom: 3px; padding: 0 4px; border-radius: 4px; background: var(--c); color: #fff; font-size: 10px; line-height: 16px; white-space: nowrap; overflow: hidden; }
+  .bar.seen { opacity: .3; }
+  .bar[data-event] { min-width: 3px; cursor: pointer; }
+  .bar.open { background: #fff; color: var(--c); box-shadow: inset 0 0 0 1.5px var(--c); }
+  .tl-row.anon .tl-label { display: block; line-height: 22px; font-size: 12px; color: #94a3b8; }
+  .bar.hid { top: 7px; bottom: 7px; border-radius: 0; background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 5px); opacity: .55; }
+  .mark { position: absolute; bottom: -1px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; border: 1.5px solid #fff; background: #f59e0b; }
+  .flag { margin-left: 5px; padding: 0 4px; border-radius: 3px; background: #fef3c7; color: #92400e; font-size: 10px; font-style: normal; font-weight: 600; line-height: 15px; }
+  .gap { position: absolute; top: 50%; height: 0; border-top: 2px dashed #94a3b8; }
+  .gap em { position: absolute; left: 50%; top: -9px; transform: translateX(-50%); padding: 0 4px; background: #fff; color: #475569; font-size: 10px; font-style: normal; line-height: 16px; white-space: nowrap; }
+  .tl-row.person.on .gap em { background: #f1f5f9; }
+  .gap.bad { border-color: #dc2626; } .gap.bad em { color: #dc2626; }
+  .tl-overlay { position: absolute; left: 104px; right: 0; top: 0; bottom: 0; pointer-events: none; }
+  #tl-playhead { position: absolute; top: -2px; bottom: -3px; width: 0; border-left: 2px solid #f97316; }
+  #tl-playhead::before { content: ''; position: absolute; left: -6px; top: -5px; border: 5px solid transparent; border-top: 6px solid #f97316; border-bottom: 0; }
+  .tl-foot { display: grid; grid-template-columns: 104px 1fr; }
+  .tl-axis { position: relative; height: 16px; margin-top: 3px; border-top: 1px solid #e2e8f0; }
+  #tl-grip { display: none; }
+  .tl-axis span { position: absolute; top: 2px; transform: translateX(-50%); font-size: 10px; color: #94a3b8; }
+
+  /* 两块浮动面板并排放不下（不到 760 px，中间剩不到 140 px）就上下排开：三维画面、详情卡片、时间线各占一段，互不遮挡。
+     卡片贴在时间线上面，画面的下边界让到卡片上沿（--card 是卡片的高度，main.js 量）。这个宽度和 main.js 的 isStacked 是同一条线 */
+  @media (max-width: 760px) {
+    #view, #camview { bottom: calc(var(--tl, 190px) + var(--card, 0px)); }
+    #top { top: 10px; left: 10px; right: 10px; width: auto; max-width: 360px; max-height: calc(100% - var(--tl, 190px) - var(--card, 0px) - 20px); }
+    #top.folded { right: auto; padding: 4px 6px 4px 12px; }
+    #top.folded h1 { font-size: 13px; }
+    #side { top: auto; left: 0; right: 0; bottom: var(--tl, 190px); width: auto; }
+    /* 卡片最高占四成；屏幕矮的时候再让一让，给三维画面留出 210 px 左右，超出的在卡片里滚动 */
+    #side .panel { max-height: max(96px, min(40vh, calc(100vh - var(--tl, 190px) - 210px))); overflow-y: auto; border-radius: 0; border-width: 1px 0 0; box-shadow: none; background: #fff; }
+    #info { padding: 10px 14px; }
+    #info > * { max-width: 560px; }
+    #info dl { grid-template-columns: auto fit-content(52%) auto 1fr; }      /* 字段两两并排；左边那一列按内容给宽度，单号不折行 */
+    #info dd { min-width: 0; overflow-wrap: anywhere; }
+    .info-sub { margin-top: 8px; }
+    .frames { grid-template-columns: repeat(5, 42px); }
+    .session-link.wide { margin-top: 8px; }
+  }
+  /* 堆叠布局下时间线的轨道比屏幕宽（宽度 --tl-w 由 main.js 按时长算），左右滑着看；人名那一列钉在左边。
+     手指左右滑是挪轨道，点一下是定位，拖播放头顶上的把手是拖着找 */
+  @media (max-width: 760px) {
+    .tl-scroll { overflow-x: auto; overflow-y: hidden; margin-top: -8px; padding-top: 8px; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .tl-scroll::-webkit-scrollbar { display: none; }
+    .tl-scroll.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+    .tl-wide { min-width: var(--tl-w, 100%); }
+    .tl-body { touch-action: pan-x; cursor: default; }
+    .tl-row .tl-label, .tl-foot > i { position: sticky; left: 0; z-index: 2; border-radius: 0; background: #fff; }      /* 直角：圆角会露出底下滑过去的条 */
+    .tl-row.person.on .tl-label { background: #f1f5f9; }
+    #tl-grip { display: block; position: absolute; left: -17px; top: -8px; width: 32px; height: 26px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
+  }
+  /* 手机宽度：时间线收紧，对时的微调收起来 */
+  @media (max-width: 520px) {
+    #timeline { padding: 8px 10px 10px; }
+    .tl-sync { display: none; }
+    .tl-row { grid-template-columns: 96px 1fr; }
+    .tl-overlay { left: 96px; } .tl-foot { grid-template-columns: 96px 1fr; }
+  }
+  /* 触屏：按钮加高。输入框用 16 px 字号，iOS 上字号更小的输入框一聚焦就会放大页面 */
+  @media (pointer: coarse) {
+    .btns button, form button, .soft, .plain, .session-link { min-height: 32px; font-size: 13px; }
+    input[type=text] { min-height: 32px; font-size: 16px; }
+    #info-close { top: 4px; right: 4px; min-width: 32px; font-size: 19px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="view"></div>
+
+<section id="camview" data-look="twin" hidden>
+  <div class="cv-frame" id="cv-frame">
+    <video id="cam-video" muted playsinline preload="auto"></video>
+    <p class="cam-out" id="cam-out" hidden></p>
+  </div>
+  <div class="cv-bar-wrap" id="cv-bar-wrap">
+    <div class="cv-bar panel" id="cv-bar">
+      <div class="btns seg" id="cv-cams"></div>
+      <div class="btns seg" id="cv-look"><button data-look="twin">孪生</button><button data-look="video">视频</button><button data-look="mix">叠加</button></div>
+      <button id="cam-close" class="plain">退出机位</button>
+    </div>
+  </div>
+</section>
+
+<section id="top" class="panel">
+  <div class="top-head">
+    <h1><span class="when-solo">驿站数字孪生</span><span class="when-embedded">显示设置</span></h1>
+    <button id="fold" class="plain">收起</button>
+  </div>
+  <div class="top-body">
+    <div class="field"><span>数据</span>
+      <div>
+        <div class="btns seg" id="source"><button data-source="api">后端</button><button data-source="replay">回放</button></div>
+        <p class="src-note" id="src-note" role="status"></p>
+        <button id="src-new" class="soft" hidden>有新事件，去看</button>
+      </div>
+    </div>
+    <div class="field"><span>外观</span>
+      <div class="btns seg">
+        <button data-mode="fine" class="on">精模</button>
+        <button data-mode="model">白模</button>
+      </div>
+    </div>
+    <div class="field"><span>视角</span><div class="btns" id="views"></div></div>
+    <div class="field"><span>显示</span>
+      <div class="btns">
+        <button class="chip" data-layer="paths">人物路径</button>
+        <button class="chip" data-layer="cams">摄像头视锥</button>
+        <button class="chip" data-layer="dims">尺寸标注</button>
+      </div>
+    </div>
+    <div class="legend" id="legend"><span><i style="background:#9a3412"></i>估计</span></div>
+    <div class="field"><span>包裹</span>
+      <div>
+        <form id="search">
+          <input type="text" name="q" placeholder="运单号后几位 / 取件码 / A-3-02" autocomplete="off">
+          <button type="submit">定位</button>
+        </form>
+        <p class="miss" id="miss" role="status" hidden></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<aside id="side">
+  <section id="info" class="panel" hidden></section>
+  <button id="info-close" class="plain" aria-label="关闭" title="关闭" hidden>×</button>
+</aside>
+
+<section id="timeline" class="panel">
+  <div class="tl-head">
+    <button id="tl-play" aria-label="暂停"></button>
+    <b id="tl-time"></b>
+    <div class="btns seg" id="tl-speed"><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></div>
+    <details class="tl-help" id="tl-help"><summary title="图例" aria-label="图例">?</summary>
+      <ul>
+        <li><i></i>摄像头拍到（门口、取件）</li>
+        <li class="replay-only"><i class="k-seen"></i>在货架画面里</li>
+        <li class="replay-only"><i class="k-hid"></i>被挡住，没跟上</li>
+        <li id="tl-key-infer"><i class="k-dash"></i>两路都没拍到，按时间差推算</li>
+        <li class="replay-only"><i class="k-warn"></i>算法把编号跟到了别人身上</li>
+        <li class="api-only"><i class="k-open"></i>没认出是谁</li>
+      </ul>
+    </details>
+    <span class="tl-sync" id="tl-sync"><span id="tl-sync-text"></span><button data-sync="-0.5" title="货架录像提前 0.5 秒">−</button><button data-sync="0.5" title="货架录像推后 0.5 秒">+</button><button data-sync="auto">自动</button></span>
+  </div>
+  <div class="tl-scroll" id="tl-scroll">
+    <div class="tl-wide" id="tl-wide">
+      <div class="tl-body" id="tl-body">
+        <div id="tl-rows"></div>
+        <div class="tl-overlay" id="tl-overlay"><i id="tl-playhead"><b id="tl-grip"></b></i></div>
+      </div>
+      <div class="tl-foot"><i></i><div class="tl-axis" id="tl-axis"></div></div>
+    </div>
+  </div>
+</section>
+
+<figure id="shot" hidden><img alt=""><figcaption></figcaption></figure>
+<p id="toast" role="status" hidden></p>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

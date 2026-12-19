@@ -12,7 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         python3 python3-venv python3-pip \
-        ffmpeg supervisor procps \
+        ffmpeg supervisor procps util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/venv
 
@@ -24,6 +24,7 @@ COPY app ./app
 COPY migrations ./migrations
 COPY entrypoint.sh ./entrypoint.sh
 COPY supervisord.conf ./supervisord.conf
+COPY tools ./tools
 COPY tests ./tests
 
 RUN chmod +x entrypoint.sh \

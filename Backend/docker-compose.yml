@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: bayhack-backend
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-18000}:8000"
     environment:
       # Local single-container defaults. The database listens only on
       # container-localhost (port 5432 is not published); change these
@@ -14,6 +14,39 @@ services:
       PGUSER: postgres
       MEDIA_ROOT: /data/media
       MIGRATIONS_DIR: /app/migrations
+      # Agent settings are read from Backend/.env (copy .env.example) or the
+      # shell. Empty key => chat endpoints return 503, session reads still work.
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/anthropic}
+      AGENT_PROVIDER: ${AGENT_PROVIDER:-deepseek-official}
+      AGENT_MODEL: ${AGENT_MODEL:-deepseek-flash}
+      VIDEO_ANALYSIS_ENABLED: ${VIDEO_ANALYSIS_ENABLED:-false}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      QWEN_BASE_URL: ${QWEN_BASE_URL:-}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen4-max}
+      VIDEO_ANALYSIS_FPS: ${VIDEO_ANALYSIS_FPS:-4}
+      VIDEO_DESCRIPTION_FPS: ${VIDEO_DESCRIPTION_FPS:-2}
+      VIDEO_REQUEST_BYTES: ${VIDEO_REQUEST_BYTES:-9000000}
+      VIDEO_WORKERS: ${VIDEO_WORKERS:-1}
+      VIDEO_PREP_SECONDS: ${VIDEO_PREP_SECONDS:-30}
+      VIDEO_HTTP_SECONDS: ${VIDEO_HTTP_SECONDS:-60}
+      VIDEO_LEASE_SECONDS: ${VIDEO_LEASE_SECONDS:-120}
+      VIDEO_MAX_ATTEMPTS: ${VIDEO_MAX_ATTEMPTS:-3}
+      VIDEO_TOLERANCE_MS: ${VIDEO_TOLERANCE_MS:-500}
+      REID_MODEL_VERSION: ${REID_MODEL_VERSION:-osnet_x0_5_msmt17}
+      MAX_REID_JSON_BYTES: ${MAX_REID_JSON_BYTES:-1048576}
+      RECORDING_DURATION_TOLERANCE_MS: ${RECORDING_DURATION_TOLERANCE_MS:-1000}
+      REID_OCCUPANCY_TTL_SECONDS: ${REID_OCCUPANCY_TTL_SECONDS:-600}
+      REID_DOOR_BEST_SCORE: ${REID_DOOR_BEST_SCORE:-0.75}
+      REID_DOOR_NO_MATCH_BELOW: ${REID_DOOR_NO_MATCH_BELOW:-0.60}
+      REID_DOOR_MARGIN: ${REID_DOOR_MARGIN:-0.10}
+      REID_DOOR_SUPPORT_SCORE: ${REID_DOOR_SUPPORT_SCORE:-0.70}
+      REID_DOOR_MIN_SUPPORT_FRAMES: ${REID_DOOR_MIN_SUPPORT_FRAMES:-3}
+      REID_SHELF_MATCH_SCORE: ${REID_SHELF_MATCH_SCORE:-0.65}
+      REID_SHELF_MARGIN: ${REID_SHELF_MARGIN:-0.08}
+      REID_SHELF_HOLD_SCORE: ${REID_SHELF_HOLD_SCORE:-0.55}
+      REID_SHELF_MIN_BOUND_OBSERVATIONS: ${REID_SHELF_MIN_BOUND_OBSERVATIONS:-3}
+      REID_SHELF_MIN_COVERAGE: ${REID_SHELF_MIN_COVERAGE:-0.60}
     volumes:
       - bayhack-data:/data
     healthcheck:
