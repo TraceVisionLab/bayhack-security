@@ -1,347 +1,154 @@
 # 数据库设计（PostgreSQL + pgvector）
 
-> 状态：草案 v0.1，待确认。依据：`EDGE_REQUIREMENTS.md`。
+> 状态：草案 v0.2，待确认。依据：`Backend/docs/bayhack_table.xlsx`（Sheet1 四张表）。
 > 本文只给表格形式的设计，不含 SQL。确认后再产出 DDL 与迁移脚本。
 > 配套文档：`API_DESIGN.md`、`openapi.yaml`。
+> 本期范围外（暂停，不设计表）：多模态复核表、包裹表、丢失收敛相关表，恢复时另行评审。
 
 ## 1. 全局约定
 
 | 项 | 约定 |
 | --- | --- |
 | 数据库 | PostgreSQL 14 及以上，启用 `vector` 扩展（pgvector） |
-| 命名 | 表名复数 snake_case；主键、外键、唯一约束、检查约束的名字在写 DDL 时统一命名 |
-| 绝对时间 | `TIMESTAMPTZ`，按 UTC 读写；对外是 ISO 8601 UTC，最多毫秒 |
-| 偏移与时长 | `INTEGER` 毫秒 |
-| 业务 ID | 调用方生成的 `TEXT`，1–100 字符，不含控制字符（下文记作 `ID_TEXT`） |
-| 层数 | `SMALLINT`，自下而上 1–20，未知为 `NULL` |
-| 枚举 | `TEXT` 加 `CHECK`，不用 PostgreSQL `ENUM`，方便增量迁移 |
-| 向量 | pgvector 无定长 `vector` 加 `dimensions` 列，不把 512 写进类型 |
-| 媒体 | 库内只存服务端生成的 `storage_key` 和 `media_status`（`available` / `missing`），字节放在私有存储 |
-| 未知 | 一律 `NULL`，不用默认值伪装成已知 |
-| 追加 | 事实表只追加，业务接口没有 UPDATE/DELETE 路径；`edge_interaction_reviews` 是唯一按状态机更新的表 |
+| 表 | 共 4 张：`person_profiles`（人物档案表）、`events`（事件表）、`action_details`（动作详情表）、`recordings`（录像表） |
+| 主键 | 每张表 `id BIGSERIAL` 自增主键（xlsx 标注“长文本 PK、自增加”，按自增整数实现） |
+| 业务 ID | `human_id` 为唯一字符串，由边缘生成（1–100 字符、无控制字符），在人物档案表唯一，事件表与录像表引用它 |
+| 向量 | `feature` 用 pgvector `vector(512)`（xlsx 标注“向量(512)”），类型上固定 512 维 |
+| 层数 | `levels` 用 `SMALLINT`，1–20，自下而上（对 xlsx“长文本”的调整，已确认） |
+| 路径 | `cover_path`、`image_path`、`file_path` 存服务端生成的私有存储键，不存客户端路径或 URL（对 xlsx“长文本”的调整，已确认） |
+| 时间 | `TIMESTAMPTZ`，对外 ISO 8601 UTC（`Z` 结尾、最多毫秒） |
+| 可空口径 | 按 xlsx 约束列：标“非空”的字段为 NOT NULL，其余字段可空；接口层另有必填校验，见 `API_DESIGN.md` |
 | 外键删除 | 全部 `ON DELETE RESTRICT` |
 
-## 2. 表清单
+xlsx 字段名与本文列名的对应：事件表的“动作ID”取值为 `in` / `out` / `interaction`，本质是动作类型，列名用 `action`；动作详情表的“动作ID”为外键，列名用 `event_id`；录像表的“动作ID”同样是动作类型，列名用 `action`。
 
-| 表 | 里程碑 | 用途 |
-| --- | --- | --- |
-| `cameras` | M2 | 摄像头登记 |
-| `camera_configs` | M2 | 摄像头配置版本 |
-| `shelves` | M2 / M4 | 货架主数据，含层数上限 |
-| `camera_config_shelves` | M2 | 某个配置版本能覆盖哪些货架，用于校验上报 |
-| `person_profiles` | M1 | 人物档案与特征 |
-| `recordings` | M2 | 录像事实 |
-| `events` | M2 | 事件事实 |
-| `evidence` | M2 | 交互事件的 5 张关键帧 |
-| `edge_interaction_reviews` | M3 | 多模态复核，独立于事件 |
-| `review_embeddings` | M3 后置，可选 | 复核描述的文本向量 |
-| `parcels` | M4 | 包裹本体 |
-| `parcel_records` | M4 | 入库出库流水 |
-
-配置类表（`cameras`、`camera_configs`、`shelves`、`camera_config_shelves`）没有写接口，由初始化脚本或运维命令维护，见 `API_DESIGN.md` 第 13 节假设 A-02。
-## 3. 关系总览
+## 2. 关系总览
 
 ```mermaid
 erDiagram
-    cameras ||--o{ camera_configs : "配置版本"
-    camera_configs ||--o{ camera_config_shelves : "覆盖"
-    shelves ||--o{ camera_config_shelves : "被覆盖"
-    camera_configs ||--o{ recordings : "录制于"
-    recordings ||--o{ events : "包含"
-    shelves ||--o{ events : "zone_id"
-    events ||--o{ evidence : "关键帧"
-    events ||--o| edge_interaction_reviews : "复核"
-    review_embeddings ||--o| edge_interaction_reviews : "描述向量"
-    parcels ||--o{ parcel_records : "流水"
-    shelves ||--o{ parcel_records : "位置"
-    person_profiles }o..o{ events : "person_id，无外键"
+    person_profiles ||--o{ events : "human_id"
+    person_profiles ||--o{ recordings : "human_id"
+    recordings ||--|| events : "recording_id（补充关联列，非空唯一）"
+    events ||--o{ action_details : "event_id"
 ```
 
-## 4. 表结构
+## 3. 表结构
 
-“空”列：否 = NOT NULL，是 = 可空。`ID_TEXT` 指 1–100 字符、不含控制字符的 TEXT。
+“空”列：否 = NOT NULL，是 = 可空。
 
-### 4.1 `cameras`
+### 3.1 `person_profiles` 人物档案表
 
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `camera_id` | ID_TEXT | 否 | 主键，如 `door-cam-1` |
-| `name` | TEXT | 是 | 展示名 |
-| `created_at` | TIMESTAMPTZ | 否 | 写入时间 |
-
-### 4.2 `camera_configs`
+门摄像头记录的人物档案，首次进来才建档。
 
 | 字段 | 类型 | 空 | 约束与说明 |
 | --- | --- | --- | --- |
-| `camera_id` | ID_TEXT | 否 | 外键 `cameras` |
-| `config_version` | ID_TEXT | 否 | 如 `v1` |
-| `description` | TEXT | 是 | 备注 |
-| `created_at` | TIMESTAMPTZ | 否 | 写入时间 |
+| `id` | BIGSERIAL | 否 | 主键 |
+| `human_id` | TEXT | 否 | 唯一。边缘生成的唯一字符串，即 xlsx“人物ID（唯一的）” |
+| `feature` | `vector(512)` | 否 | 外观特征，非空 |
+| `cover_path` | TEXT | 是 | 代表截图的存储键；未上传截图时为空 |
+| `first_seen_at` | TIMESTAMPTZ | 是 | 建档时间（首次看到该人的时间），由边缘上报 |
 
-主键 `(camera_id, config_version)`。配置版本一旦被录像引用就不再修改，要改货架清单就新建版本。
+无更新、无删除接口（只追加）。特征不设模型空间列、不做精确重复兜底，同特征不同 `human_id` 允许各自建档，这是 xlsx 简化口径的已知边界，见第 6 节。
 
-### 4.3 `shelves`
+### 3.2 `events` 事件表
 
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `shelf_id` | ID_TEXT | 否 | 主键，如 `E3`。对外字段名是 `shelf_id`，在 `events` 里列名为 `zone_id` |
-| `name` | TEXT | 是 | 展示名 |
-| `level_count` | SMALLINT | 否 | 1–20，该货架的层数上限。上报和入库时校验 `shelf_level <= level_count` |
-| `created_at` | TIMESTAMPTZ | 否 | 写入时间 |
-
-### 4.4 `camera_config_shelves`
+记录人物行为和开始与结束的时间。事件必属一段录像，一段录像恰好一个事件。
 
 | 字段 | 类型 | 空 | 约束与说明 |
 | --- | --- | --- | --- |
-| `camera_id` | ID_TEXT | 否 | 与 `config_version` 组成外键 `camera_configs` |
-| `config_version` | ID_TEXT | 否 | |
-| `shelf_id` | ID_TEXT | 否 | 外键 `shelves` |
+| `id` | BIGSERIAL | 否 | 主键 |
+| `human_id` | TEXT | 是 | 外键 `person_profiles.human_id`。为空表示未识别到人物 |
+| `action` | TEXT | 否 | 检查 `IN ('in','out','interaction')`，即 xlsx“动作ID”列的取值 |
+| `camera_id` | TEXT | 是 | 看守摄像头编号（无摄像头主表，纯文本） |
+| `started_at` | TIMESTAMPTZ | 是 | 动作开始的绝对时间 |
+| `ended_at` | TIMESTAMPTZ | 是 | 动作结束的绝对时间 |
+| `recording_id` | BIGINT | 否 | 外键 `recordings.id`，非空唯一约束。事件必属一段录像；一段录像至多关联一个事件，由该唯一约束在数据库层保证；录像必有关联事件由上报单事务成对写入保证（见第 5 节）。xlsx 无此列，为关联录像与事件必需的补充列，已确认添加 |
 
-主键 `(camera_id, config_version, shelf_id)`。边缘上报时用它校验“货架在该摄像头配置版本内”（FR-E-02），丢失查询用它划定要检查的录像范围。
-### 4.5 `person_profiles`（M1）
+### 3.3 `action_details` 动作详情表
+
+仅 `interaction` 事件有行，每事件恰好 5 行，对应 5 张关键帧；`in` / `out` 无行。`shelf_id`、`levels` 在 5 行内取值相同；`image_path` 按帧的时间戳命名（见下方该列说明与第 5 节存储键模板），文件名中的时间戳随帧时间递增，行顺序（按 `id` 升序）即帧序 1–5。
 
 | 字段 | 类型 | 空 | 约束与说明 |
 | --- | --- | --- | --- |
-| `person_id` | ID_TEXT | 否 | 主键，边缘生成的随机串 |
-| `feature` | `vector` | 否 | 无定长。写入前校验：所有分量有限（非 NaN、非 Inf）且不全为零 |
-| `dimensions` | INTEGER | 否 | 检查 `dimensions = vector_dims(feature)` 且 `> 0`。当前模型空间为 512，配置白名单 `[512]` |
-| `model_name` | TEXT | 否 | 模型空间标识，不同空间不得混用比对 |
-| `model_version` | TEXT | 否 | 同上 |
-| `feature_sha256` | TEXT | 否 | 小写十六进制 64 位，算法见下 |
-| `cover_storage_key` | TEXT | 是 | 私有存储键，由服务端生成 |
-| `cover_media_status` | TEXT | 否 | `available` 或 `missing`；没有上传截图时为 `missing` |
-| `cover_content_type` | TEXT | 是 | `image/png` 或 `image/jpeg`，与 `cover_storage_key` 同空同非空 |
-| `cover_sha256` | TEXT | 是 | 截图字节摘要，用于重放比较，与 `cover_storage_key` 同空同非空 |
-| `first_seen_at` | TIMESTAMPTZ | 否 | 边缘首次看到该人的时间 |
-| `source_camera_id` | ID_TEXT | 是 | 审计用，不建外键 |
-| `created_at` | TIMESTAMPTZ | 否 | 后端写入时间，列表导出的排序与游标依据 |
+| `id` | BIGSERIAL | 否 | 主键 |
+| `event_id` | BIGINT | 否 | 外键 `events.id`，即 xlsx“动作ID（非空、FK）” |
+| `shelf_id` | TEXT | 是 | 货架编号（无货架主表，纯文本） |
+| `levels` | SMALLINT | 是 | 检查为空或 1–20 |
+| `image_path` | TEXT | 是 | 关键帧图片的存储键，以帧时间戳命名：`action-details/{event_id}/{YYYYMMDDTHHmmssfffZ}.{ext}`。时间戳取该帧的 `captured_at`（UTC、毫秒恒为 3 位），如 `action-details/21/20261218T091000000Z.jpg`；帧时间严格递增，故同事件内文件名不重复且可按字典序排序。表内无 `captured_at` 列，帧的绝对时间仅编码在该文件名中 |
 
-约束与索引：
+“恰好 5 行”由上报事务保证（接口层校验），表上不加延迟约束。
 
-| 名称 | 内容 | 目的 |
+### 3.4 `recordings` 录像表
+
+| 字段 | 类型 | 空 | 约束与说明 |
+| --- | --- | --- | --- |
+| `id` | BIGSERIAL | 否 | 主键 |
+| `started_at` | TIMESTAMPTZ | 是 | 开始时间：片段第一帧的时间；动作开始前多留几秒 |
+| `ended_at` | TIMESTAMPTZ | 是 | 结束时间：片段最后一帧的时间；动作结束后多留几秒 |
+| `human_id` | TEXT | 是 | 外键 `person_profiles.human_id` |
+| `action` | TEXT | 是 | 检查为空或 `IN ('in','out','interaction')`，即 xlsx“动作ID” |
+| `file_path` | TEXT | 是 | 视频文件在私有存储中的键 |
+
+`human_id` 与 `action` 与其事件行重复保存（xlsx 原样），写入时取同一次上报的同一组值。
+
+## 4. 索引
+
+| 表 | 索引 | 目的 |
 | --- | --- | --- |
-| 唯一 | `(model_name, model_version, feature_sha256)` | 精确重复兜底（FR-P-04），并发建档时由唯一约束裁决 |
-| 检查 | `cover_storage_key IS NOT NULL` 当且仅当 `cover_media_status = 'available'` | FR-P-06 |
-| 索引 | `(model_name, model_version, created_at, person_id)` | 增量导出：按空间过滤，按 `(created_at, person_id)` 升序翻页 |
-| 向量索引 | 不建 | 一期边缘本地比对，不做服务端 ANN |
+| `person_profiles` | `human_id` 唯一索引 | 建档判重、单查、事件外键 |
+| `person_profiles` | `(id)` 主键 | 列表按建档顺序分页 |
+| `events` | `(human_id)` | 按人回看事件 |
+| `events` | `(recording_id)` 唯一索引 | 由录像查事件；非空唯一保证事件必有录像、一录像至多一事件 |
+| `events` | `(started_at)` | 按时间检索 |
+| `action_details` | `(event_id, id)` | 按事件取 5 帧并保持帧序 |
+| `recordings` | `(human_id)` | 按人回看录像 |
+| `recordings` | `(started_at)` | 按时间检索 |
 
-`feature_sha256` 算法：把特征逐值转成 IEEE 754 float32 小端字节，依次拼接，取 SHA-256。pgvector 以 float32 存储，这样摘要与落库值一致。把 `dimensions` 与模型空间排除在摘要外，它们由唯一约束的其他列承担。
+不建向量 ANN 索引。特征导出后由边缘本地比对，后端不做相似搜索。
 
-截图状态说明：库内状态是写入时的状态。读取时如果存储里实际找不到文件，接口同样返回 404 `media_missing`，不会改库。
+## 5. 写入规则
 
-### 4.6 `recordings`（M2）
+| 规则 | 说明 |
+| --- | --- |
+| 一次上报的落库范围 | 一次 `POST /edge/recordings` 写 1 行 `recordings`、1 行 `events`、`interaction` 时另写 5 行 `action_details`，单个事务，要么全成要么全滚，不留半包 |
+| 录像与事件成对 | 录像行与事件行在同一事务内成对写入，`events.recording_id` 指向该录像行。系统中不存在无事件的录像，也不存在无录像的事件，二者不能为空 |
+| `human_id` 非空时 | 必须已建档（外键保证）；未建档整包拒绝，不自动建档 |
+| `in` / `out` | 上报不带货架、层数与帧，`action_details` 不写行 |
+| 媒体先校验后落盘 | 图片真实解码、视频可探测校验通过后才写存储键；失败整包回滚并清理暂存文件 |
+| 路径生成 | 存储键全部由服务端生成，客户端只上传字节和文件名；文件名只接受安全 basename（不含 `/`、`\`、`..`、控制字符，≤255 字符） |
+| 只追加 | 四张表均无 UPDATE/DELETE 业务路径，已发布事实不可覆盖 |
 
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `recording_id` | ID_TEXT | 否 | 主键，边缘生成 |
-| `camera_id` | ID_TEXT | 否 | 与 `config_version` 组成外键 `camera_configs` |
-| `config_version` | ID_TEXT | 否 | |
-| `source_mode` | TEXT | 否 | 检查 `= 'sdk'`，保留列方便以后接入其他来源 |
-| `started_at` | TIMESTAMPTZ | 是 | 边缘上报时必填。空表示未校准或无法换算，查询时计入覆盖缺口（FR-C-03） |
-| `duration_ms` | INTEGER | 否 | 检查 `> 0`。等于 `ended_at - started_at`，`ended_at` 不落库 |
-| `manifest_sha256` | TEXT | 否 | 清单规范化 JSON 的 SHA-256，用于幂等比较（见 API_DESIGN 7.3） |
-| `video_sha256` | TEXT | 否 | 视频字节摘要 |
-| `storage_key` | TEXT | 否 | 视频私有存储键，由服务端生成 |
-| `media_status` | TEXT | 否 | `available` 或 `missing` |
-| `publication_status` | TEXT | 否 | 检查 `= 'published'`。事务回滚后不留未发布行，该列只是兼容语义 |
-| `created_at` | TIMESTAMPTZ | 否 | 后端写入时间 |
+存储键模板：
 
-索引：`(camera_id, config_version)` 外键支撑；`(started_at)` 供丢失查询按时间窗过滤。
-### 4.7 `events`（M2）
+| 对象 | 存储键模板 |
+| --- | --- |
+| 人物截图 | `person-covers/{human_id 的 URL 安全编码}.{ext}` |
+| 录像视频 | `recordings/{recording_id}/source.{ext}` |
+| 关键帧 | `action-details/{event_id}/{帧时间戳}.{ext}`，如 `action-details/21/20261218T091000000Z.jpg` | 帧时间戳为该帧 `captured_at` 的 UTC 紧凑格式 `YYYYMMDDTHHmmssfffZ`；`ext` 按解码格式取 `jpg` / `png`。客户端帧文件名不进入存储键 |
 
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `event_id` | ID_TEXT | 否 | 主键，边缘生成 |
-| `recording_id` | ID_TEXT | 否 | 外键 `recordings` |
-| `zone_id` | ID_TEXT | 是 | 外键 `shelves.shelf_id`。`shelf_interaction` 必填，`enter_zone` / `leave_zone` 必须为空 |
-| `shelf_level` | SMALLINT | 是 | 1–20。`shelf_interaction` 必填，其余必须为空 |
-| `person_id` | ID_TEXT | 是 | 空表示未识别到人物。**不建外键**：需求 7.2 要求兼容既有 `G` 编号命名空间；已建档校验在上报事务内由应用层完成（FR-E-04） |
-| `track_key` | TEXT | 是 | 本期恒为 `NULL` |
-| `event_type` | TEXT | 否 | `enter_zone` / `leave_zone` / `shelf_interaction` |
-| `observation_status` | TEXT | 否 | 检查 `= 'candidate'` |
-| `start_offset_ms` | INTEGER | 否 | 相对录像起点，`>= 0` |
-| `end_offset_ms` | INTEGER | 否 | `>= start_offset_ms`，且不超过所属录像 `duration_ms`（跨表，应用层在发布事务内校验） |
-| `detection_source` | TEXT | 否 | 检查 `= 'automatic'` |
-| `summary` | TEXT | 是 | 本期恒为 `NULL` |
-| `created_at` | TIMESTAMPTZ | 否 | 后端写入时间 |
+存储为私有存储，不生成临时公网链接，媒体经后端接口读取。
 
-约束与索引：
+## 6. 已知简化与边界（xlsx 口径）
 
-| 名称 | 内容 | 目的 |
-| --- | --- | --- |
-| 检查 | 当 `event_type = 'shelf_interaction'` 时 `zone_id` 与 `shelf_level` 非空；否则两者都为空 | FR-E-02 |
-| 检查 | `person_id` 非空时无控制字符且长度 ≤ 100 | 放宽后的人物编号规则 |
-| 索引 | `(zone_id, shelf_level, event_type, recording_id)` | 丢失查询：按货架、层数、类型过滤 |
-| 索引 | `(recording_id)` | 回读录像的事件 |
-| 索引 | `(person_id)` | 按人回看 |
+以下能力 xlsx 未定义，本设计不实现，恢复时需另行评审，接口文档中不出现相关字段：
 
-事件的绝对时间不落库，用 `recordings.started_at + offset` 换算。
+| 能力 | 现状 |
+| --- | --- |
+| 特征精确重复兜底、模型空间（model_name/version、dimensions、feature_sha256） | 无。`vector(512)` 只固定维度；相同特征可建多个 `human_id`，不同模型特征混在同一列由边缘自律 |
+| 上报幂等重放（清单摘要比对） | 无业务 ID 入库（事件、录像、帧只有自增 `id`），同一段录像重复上报会产生重复行；边缘断网补传必须避免重复发，或后续评审补业务 ID 列 |
+| 摄像头、货架主数据与配置版本校验 | 无主表。`camera_id`、`shelf_id` 为纯文本，不校验是否存在、是否在配置内；`levels` 只校验 1–20，不校验不超过货架层数 |
+| 多模态复核（`edge_interaction_reviews`） | 暂停 |
+| 包裹与丢失收敛（`parcels` 等） | 暂停 |
 
-### 4.8 `evidence`（M2）
+## 7. 迁移顺序
 
-仅 `shelf_interaction` 事件有行，每个事件恰好 5 行。`enter_zone` / `leave_zone` 没有行。
+从零建库，一次建齐四张表：迁移 `001` 建 `person_profiles`、`recordings`、`events`、`action_details` 及全部索引，并启用 `vector` 扩展。
 
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `evidence_id` | ID_TEXT | 否 | 主键，边缘生成 |
-| `event_id` | ID_TEXT | 否 | 外键 `events` |
-| `frame_index` | SMALLINT | 否 | 1–5，按时间升序编号 |
-| `offset_ms` | INTEGER | 否 | 相对录像起点；同事件内严格递增，落在 `[0, duration_ms]` 内（需求 FR-E-03 只要求在录像窗口内，不要求在事件窗口内，见 A-15） |
-| `bbox_json` | JSONB | 是 | 本期恒为 `NULL` |
-| `storage_key` | TEXT | 否 | 私有存储键，由服务端生成 |
-| `content_type` | TEXT | 否 | `image/jpeg` 或 `image/png`，由解码结果决定 |
-| `sha256` | TEXT | 否 | 帧字节摘要 |
-| `media_status` | TEXT | 否 | `available` / `missing` |
-| `created_at` | TIMESTAMPTZ | 否 | 后端写入时间 |
+## 8. 待确认项
 
-唯一：`(event_id, frame_index)`、`(event_id, offset_ms)`。"每事件 5 行"由发布事务保证，不依赖延迟触发器。
-
-### 4.9 `edge_interaction_reviews`（M3）
-
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `edge_review_id` | TEXT | 否 | 主键，服务端确定性生成：`edge-review:{recording_id}` |
-| `event_id` | ID_TEXT | 否 | 外键 `events`，唯一（一事件至多一行） |
-| `status` | TEXT | 否 | `pending` / `running` / `completed` / `failed` |
-| `verdict` | TEXT | 是 | `consistent` / `inconsistent` / `inconclusive` |
-| `observed_shelf_id` | ID_TEXT | 是 | 模型观察到的货架，不建外键（模型可能给出配置外的值） |
-| `observed_shelf_level` | SMALLINT | 是 | 1–20 |
-| `description` | TEXT | 是 | 模型给出的描述 |
-| `model_key` | TEXT | 是 | 实际调用的模型名 |
-| `model_version` | TEXT | 是 | |
-| `embedding_id` | TEXT | 是 | 外键 `review_embeddings`，可选后置 |
-| `error_code` | TEXT | 是 | 仅 `failed` 时有值，取受控码（API_DESIGN 第 9.3 节） |
-| `attempts` | INTEGER | 否 | `>= 0`，默认 0，每次领取加 1 |
-| `worker_id` | TEXT | 是 | 当前租约持有者 |
-| `lease_expires_at` | TIMESTAMPTZ | 是 | 租约到期时间 |
-| `created_at` | TIMESTAMPTZ | 否 | 随上报事务写入 |
-| `started_at` | TIMESTAMPTZ | 是 | 最近一次领取时间 |
-| `finished_at` | TIMESTAMPTZ | 是 | 进入终态的时间 |
-| `updated_at` | TIMESTAMPTZ | 否 | 每次状态变更刷新 |
-
-`edge_review_id` 取录像 ID 是因为一段录像至多一个事件（需求 2 节业务口径）。
-
-状态一致性检查：
-
-| 状态 | `verdict` | `error_code` | `worker_id` / `lease_expires_at` | `finished_at` | `started_at` |
-| --- | --- | --- | --- | --- | --- |
-| `pending` | 空 | 空 | 都空 | 空 | 可有（重试后保留上次值） |
-| `running` | 空 | 空 | 都非空 | 空 | 非空 |
-| `completed` | 非空 | 空 | 都空 | 非空 | 非空 |
-| `failed` | 空 | 非空 | 都空 | 非空 | 非空 |
-
-重置重试（`failed` 或租约过期的 `running` → `pending`）时清空 `verdict`、`error_code`、`finished_at`、租约字段，`attempts` 保留。
-
-`observed_*`、`description`、`model_*` 只在 `completed` 时有值。`failed` 行的 `model_key` / `model_version` 记录失败那次调用用的模型，用于排障，所以失败时 `model_*` 可以非空。
-
-索引：`(status, lease_expires_at)` 供 worker 领取；`(event_id)` 唯一约束已覆盖。领取用行级锁跳过已锁行（`FOR UPDATE SKIP LOCKED`），在短事务里把状态置为 `running` 并写租约，模型调用在事务外。
-
-### 4.10 `review_embeddings`（M3 后置，可选）
-
-编码未配置时本表为空，不影响复核终态。
-
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `embedding_id` | TEXT | 否 | 主键，服务端生成 |
-| `embedding` | `vector` | 否 | 描述文本的向量，无定长 |
-| `dimensions` | INTEGER | 否 | 等于 `vector_dims(embedding)` |
-| `model_name` / `model_version` | TEXT | 否 | 编码模型空间 |
-| `created_at` | TIMESTAMPTZ | 否 | |
-
-本期不建 ANN 索引。
-### 4.11 `parcels`（M4）
-
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `parcel_id` | ID_TEXT | 否 | 主键，调用方生成 |
-| `parcel_no` | TEXT | 否 | 快递单号，1–100 字符，唯一。按文本原样保存，保留前导零和大小写，不转数值 |
-| `created_at` | TIMESTAMPTZ | 否 | 后端写入时间 |
-
-状态、位置、层数都不存在本表，全部从 `parcel_records` 派生（见第 5 节）。
-
-### 4.12 `parcel_records`（M4）
-
-| 字段 | 类型 | 空 | 约束与说明 |
-| --- | --- | --- | --- |
-| `record_id` | ID_TEXT | 否 | 主键，调用方生成，幂等键 |
-| `sequence_no` | BIGINT | 否 | 唯一，数据库序列分配，全局单调递增，决定“最新一条” |
-| `parcel_id` | ID_TEXT | 否 | 外键 `parcels` |
-| `record_type` | TEXT | 否 | `inbound` / `outbound` |
-| `shelf_id` | ID_TEXT | 是 | 外键 `shelves`。入库必填。出库为空（A-07） |
-| `shelf_level` | SMALLINT | 是 | 见下方约束 |
-| `operator_id` | ID_TEXT | 否 | 操作人编号，取自请求体（A-04），不校验身份 |
-| `occurred_at` | TIMESTAMPTZ | 否 | 服务端写入时刻，不接受调用方传入（A-06）。入库时间就是它 |
-| `created_at` | TIMESTAMPTZ | 否 | 与 `occurred_at` 同值，保留以便以后允许补录时分开 |
-
-约束与索引：
-
-| 名称 | 内容 | 目的 |
-| --- | --- | --- |
-| 检查 | `record_type = 'inbound'` 时 `shelf_id` 非空，`shelf_level` 为空或 1–20 | 数据库层允许历史无层数行；新入库由接口强制必填（FR-L-01） |
-| 检查 | `record_type = 'outbound'` 时 `shelf_id` 与 `shelf_level` 都为空 | FR-L-01 |
-| 唯一 | `sequence_no` | 排序依据 |
-| 索引 | `(parcel_id, sequence_no)` | 取最新流水、取锚点 |
-| 索引 | `(parcel_id, record_type, sequence_no)` | 取某时点前最近一次入库 |
-
-写入规则（应用层，在同一事务内先对 `parcels` 行加锁再写流水，避免同一包裹并发写入时序号与状态判断错位）：
-
-| 当前状态 | 允许写入 | 否则 |
-| --- | --- | --- |
-| `pending`（无流水） | 入库 | 出库返回 409 `invalid_state_transition` |
-| `in_stock` | 出库 | 入库返回 409 `invalid_state_transition`（移库不在范围内，A-08） |
-| `outbound` | 入库（重新入库） | 出库返回 409 `invalid_state_transition` |
-
-幂等判断先于状态判断：同 `record_id` 已存在时，比较 `parcel_id`、`record_type`、`shelf_id`、`shelf_level`、`operator_id`，全部一致返回 200 原记录，任一不同返回 409 `record_conflict`（FR-L-02）。`occurred_at` 不参与比较。
-
-## 5. 包裹状态派生
-
-不建视图也不存冗余列，读取时按下表计算。
-
-| 条件 | `status` | 当前位置 |
-| --- | --- | --- |
-| 该包裹没有流水 | `pending` | 空 |
-| `sequence_no` 最大的一条是入库 | `in_stock` | 该条的 `shelf_id`、`shelf_level` |
-| `sequence_no` 最大的一条是出库 | `outbound` | 空；同时返回“最近一次入库”的位置供历史回看 |
-
-## 6. 丢失查询的数据访问路径
-
-只读查询，事务内不写任何业务表（D-04）。使用只读事务，保证一次查询内各步看到一致的快照。
-
-| 步骤 | 访问 | 依赖索引 |
-| --- | --- | --- |
-| 1 定位包裹 | `parcels` 按 `parcel_no` 精确等值 | `parcel_no` 唯一索引 |
-| 2 取锚点 | `parcel_records` 取 `parcel_id` 下 `record_type='inbound'`、`occurred_at < as_of` 的 `sequence_no` 最大一条 | `(parcel_id, record_type, sequence_no)` |
-| 3 取截断出库 | 锚点之后 `sequence_no` 更大且 `occurred_at < as_of` 的最早一条出库 | `(parcel_id, sequence_no)` |
-| 4 覆盖统计 | 在窗内与 `recordings` 相交且其 `camera_config_shelves` 含目标货架的录像：`started_at` 非空的计入已纳入，空的计入未纳入 | `recordings(started_at)`、`camera_config_shelves` 主键 |
-| 5 命中事件 | `events` 按 `zone_id`、`shelf_level`、`event_type='shelf_interaction'` 过滤，再用换算出的绝对时间与窗相交 | `events(zone_id, shelf_level, event_type, recording_id)` |
-| 6 关联复核与封面 | 左连接 `edge_interaction_reviews`、`person_profiles` | 各自主键、唯一约束 |
-
-相交的定义：事件绝对区间为 `[started_at + start_offset_ms, started_at + end_offset_ms]`，窗为半开区间 `[window_start, window_end)`。事件起点早于 `window_end` 且终点不早于 `window_start` 即纳入（A-09）。
-
-## 7. 媒体存储键
-
-| 对象 | 存储键模板 | 说明 |
-| --- | --- | --- |
-| 人物截图 | `person-covers/{sha256前 2 位}/{person_id 的 URL 安全编码}.{ext}` | 服务端生成，客户端无法指定 |
-| 录像视频 | `recordings/{recording_id 的 URL 安全编码}/source.{ext}` | |
-| 关键帧 | `recordings/{recording_id 的 URL 安全编码}/frames/{evidence_id 的 URL 安全编码}.{ext}` | 客户端文件名只用于校验与排序，不进入存储键 |
-
-客户端提交的文件名只接受安全 basename：不含 `/`、`\`、`..`、控制字符，长度不超过 255。存储为私有存储，不生成临时公网链接，读取经后端接口转发。
-
-## 8. 迁移顺序
-
-从零建库，分四步。每一步可独立回滚到上一步的状态。
-
-| 迁移 | 内容 | 对应里程碑 |
-| --- | --- | --- |
-| 001 | 启用 `vector` 扩展；建 `cameras`、`camera_configs`、`shelves`、`camera_config_shelves`、`person_profiles` | M1 |
-| 002 | 建 `recordings`、`events`、`evidence` | M2 |
-| 003 | 建 `review_embeddings`、`edge_interaction_reviews` | M3 |
-| 004 | 建 `parcels`、`parcel_records` 与序列 | M4 |
-
-M5（丢失收敛）不新增表。
-
-## 9. 待确认项
-
-本文依赖的假设 A-04、A-06、A-07、A-08、A-09 以及配置类表的维护方式，见 `API_DESIGN.md` 第 13 节。
-
+| 编号 | 事项 |
+| --- | --- |
+| B-01 | 已确认：`events.recording_id` 为补充关联列，非空唯一（xlsx 无此列）；事件必属录像、录像必有事件，二者不能为空 |
+| B-02 | 录像表 `action`、`human_id` 与事件表重复，是否接受冗余（xlsx 原样） |
+| B-03 | 上报无幂等、重复上报产生重复行，是否接受（边缘侧重试策略需配合） |
+| B-04 | `first_seen_at`、`started_at`、`ended_at` 数据库层可空、接口层必填，是否接受 |

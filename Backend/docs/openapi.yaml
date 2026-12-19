@@ -1,29 +1,25 @@
 openapi: 3.1.0
 info:
   title: BayHack Security Backend API
-  version: 0.1.0-draft
+  version: 0.3.0-draft
   description: |
-    边缘设备接入与快递丢失追踪。依据 EDGE_REQUIREMENTS.md。
+    人物建档、人物存在性判断与事件上报。依据 bayhack_table.xlsx 与 DATABASE_DESIGN.md。
     字段说明与业务规则以 API_DESIGN.md 为准。
-    MVP 不鉴权；GET /person-profiles* 会导出特征，禁止在未鉴权时暴露到公网。
+    MVP 不鉴权；存在性判断会返回命中的 human_id，禁止在未鉴权时暴露到公网。
 servers:
   - url: /api/v1
 tags:
   - name: person-profiles
-    description: 人物档案与特征导出
+    description: 人物建档与存在性判断
   - name: edge
-    description: 边缘录像上报
-  - name: events
-    description: 事件、复核与关键帧读取
-  - name: parcels
-    description: 包裹、流水与丢失查询
+    description: 边缘事件上报
 paths:
   /person-profiles:
     post:
       tags: [person-profiles]
       operationId: createPersonProfile
-      summary: 建档
-      description: 同 person_id 同特征同截图重放返回 200；特征摘要在同模型空间内精确重复时返回已有档案，duplicate_detected 为 true。
+      summary: 人物建档
+      description: 保存 512 维特征与可选代表截图。human_id 已存在时返回 409，不做特征重复兜底。
       requestBody:
         required: true
         content:
@@ -45,13 +41,7 @@ paths:
                 contentType: image/png, image/jpeg
       responses:
         '201':
-          description: 新建
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PersonProfileCreateResult'
-        '200':
-          description: 重放，或特征精确重复
+          description: 已建档
           content:
             application/json:
               schema:
@@ -64,79 +54,47 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/ValidationError'
-    get:
+  /person-profiles/exists:
+    post:
       tags: [person-profiles]
-      operationId: listPersonProfiles
-      summary: 增量导出档案与特征
+      operationId: checkPersonProfileExists
+      summary: 判断是否存在相似人物档案
       description: |
-        按 (created_at, person_id) 升序。cursor 优先于 since_created_at。
-        limit 越界返回 422，不钳制。导出特征，MVP 禁止公网暴露。
-      parameters:
-        - {name: model_name, in: query, schema: {type: string}}
-        - {name: model_version, in: query, schema: {type: string}}
-        - name: since_created_at
-          in: query
-          description: 只返回 created_at 严格晚于该时间的档案
-          schema: {$ref: '#/components/schemas/Timestamp'}
-        - name: cursor
-          in: query
-          description: 上一页返回的 next_cursor
-          schema: {type: string}
-        - name: limit
-          in: query
-          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        按余弦相似度与全部人物档案逐一计算，取最大值。
+        最大值达到阈值时 exists 为 true 并返回命中的 human_id；
+        未达到阈值时 exists 为 false、human_id 为 null，但 similarity 仍为已算出的最大值；
+        档案表为空时 similarity 为 null。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PersonExistenceCheckRequest'
       responses:
         '200':
-          description: 一页档案
+          description: 已完成判断
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PersonProfileList'
+                $ref: '#/components/schemas/PersonExistenceCheckResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '422':
           $ref: '#/components/responses/ValidationError'
-  /person-profiles/{person_id}:
-    get:
-      tags: [person-profiles]
-      operationId: getPersonProfile
-      summary: 单查档案与特征
-      parameters:
-        - $ref: '#/components/parameters/PersonId'
-      responses:
-        '200':
-          description: 档案
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PersonProfileDetail'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /person-profiles/{person_id}/cover/media:
-    get:
-      tags: [person-profiles]
-      operationId: getPersonCoverMedia
-      summary: 读取代表截图字节
-      parameters:
-        - $ref: '#/components/parameters/PersonId'
-      responses:
-        '200':
-          description: 图片原始字节
-          content:
-            image/png: {schema: {type: string, format: binary}}
-            image/jpeg: {schema: {type: string, format: binary}}
-        '404':
-          description: 档案不存在，或截图缺失（code=media_missing）
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /edge/recordings:
     post:
       tags: [edge]
       operationId: uploadEdgeRecording
-      summary: 边缘上报一段录像、一个事件、0 或 5 张关键帧
+      summary: 上报一段录像、一个事件与动作详情
       description: |
-        files 的每个部分按文件名与 manifest 对应：视频对应 recording.file_name，
-        关键帧对应 event.frames[].file_name。文件集合必须与清单完全一致。
-        同 recording_id 同清单同字节重放返回 200，内容不同返回 409。
+        files 按文件名与 manifest 对应：视频对应 recording.file_name，
+        关键帧对应 action_detail.images[].file_name，文件集合必须与清单完全一致。
+        仅 interaction 必填 action_detail，且必须有恰好 5 张图片；
+        in 与 out 时 action_detail 必须缺省或为 null。
+        image_path 按每帧 captured_at 生成时间戳存储键。
+        本版无业务 ID 入库与幂等比较，重复上报会产生重复行。
       requestBody:
         required: true
         content:
@@ -155,241 +113,22 @@ paths:
                 contentType: application/json
       responses:
         '201':
-          description: 已发布
+          description: 已发布，录像与事件成对写入
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/EdgeRecordingResult'}
-        '200':
-          description: 幂等重放，返回首次发布的结果
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/EdgeRecordingResult'}
-        '409': {$ref: '#/components/responses/Conflict'}
-        '413': {$ref: '#/components/responses/PayloadTooLarge'}
-        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
-        '422': {$ref: '#/components/responses/ValidationError'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /events/{event_id}:
-    get:
-      tags: [events]
-      operationId: getEvent
-      summary: 事件详情，含关键帧与复核摘要
-      parameters:
-        - $ref: '#/components/parameters/EventId'
-      responses:
-        '200':
-          description: 事件
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/EventDetail'}
-        '404': {$ref: '#/components/responses/NotFound'}
-  /events/{event_id}/interaction-review:
-    get:
-      tags: [events]
-      operationId: getInteractionReview
-      summary: 完整复核行
-      description: 复核异步执行，pending 与 running 如实返回，不等待。
-      parameters:
-        - $ref: '#/components/parameters/EventId'
-      responses:
-        '200':
-          description: 复核行
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/InteractionReview'}
-        '404':
-          description: 事件不存在（event_not_found），或该事件没有复核行（review_not_found）
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-  /evidence/{evidence_id}/media:
-    get:
-      tags: [events]
-      operationId: getEvidenceMedia
-      summary: 读取关键帧字节
-      parameters:
-        - name: evidence_id
-          in: path
-          required: true
-          schema: {type: string, minLength: 1, maxLength: 100}
-      responses:
-        '200':
-          description: 图片原始字节
-          content:
-            image/jpeg: {schema: {type: string, format: binary}}
-            image/png: {schema: {type: string, format: binary}}
-        '404':
-          description: 关键帧不存在（evidence_not_found）或字节缺失（media_missing）
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-  /recordings/{recording_id}/media:
-    get:
-      tags: [events]
-      operationId: getRecordingMedia
-      summary: 读取录像视频，支持 Range
-      parameters:
-        - name: recording_id
-          in: path
-          required: true
-          schema: {type: string, minLength: 1, maxLength: 100}
-        - {name: Range, in: header, required: false, schema: {type: string}}
-      responses:
-        '200':
-          description: 完整视频字节
-          content:
-            video/mp4: {schema: {type: string, format: binary}}
-        '206':
-          description: 部分内容
-          content:
-            video/mp4: {schema: {type: string, format: binary}}
-        '404':
-          description: 录像不存在（recording_not_found）或字节缺失（media_missing）
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '416':
-          description: Range 无法满足
-  /parcels:
-    post:
-      tags: [parcels]
-      operationId: createParcel
-      summary: 包裹建档（补充接口，见 API_DESIGN A-11）
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/ParcelCreate'}
-      responses:
-        '201':
-          description: 已建档
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ParcelCreateResult'}
-        '200':
-          description: 同 parcel_id 同 parcel_no 幂等重放
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ParcelCreateResult'}
-        '409': {$ref: '#/components/responses/Conflict'}
-        '422': {$ref: '#/components/responses/ValidationError'}
-  /parcels/lost-search:
-    post:
-      tags: [parcels]
-      operationId: lostSearch
-      summary: 快递丢失收敛查询（纯只读）
-      description: |
-        只读事务内执行，不写任何业务表（D-04）。
-        conclusion 口径见 API_DESIGN 11.8。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/LostSearchRequest'}
-      responses:
-        '200':
-          description: 已完成收敛（candidates_found / only_unknown_events / no_candidates_in_coverage / location_incomplete）
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/LostSearchResponse'}
-        '403':
-          description: 目标态无权限（MVP 不产生）
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '404':
-          description: parcel_not_registered
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
+              schema: {$ref: '#/components/schemas/EdgeUploadResult'}
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
-          description: parcel_never_inbound 或 invalid_window
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /parcels/{parcel_id}:
-    get:
-      tags: [parcels]
-      operationId: getParcel
-      summary: 包裹状态（由流水派生，补充接口 A-11）
-      parameters:
-        - $ref: '#/components/parameters/ParcelId'
-      responses:
-        '200':
-          description: 包裹状态
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ParcelDetail'}
-        '404': {$ref: '#/components/responses/NotFound'}
-  /parcels/{parcel_id}/records:
-    get:
-      tags: [parcels]
-      operationId: listParcelRecords
-      summary: 流水列表（补充接口 A-11）
-      parameters:
-        - $ref: '#/components/parameters/ParcelId'
-        - {name: after_sequence_no, in: query, schema: {type: integer, minimum: 0, default: 0}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
-      responses:
-        '200':
-          description: 一页流水，按 sequence_no 升序
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ParcelRecordList'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '422': {$ref: '#/components/responses/ValidationError'}
-    post:
-      tags: [parcels]
-      operationId: createParcelRecord
-      summary: 入库或出库流水
-      description: 入库必填 shelf_id 与 shelf_level；出库禁止传货架与层数。幂等比较包含层数。
-      parameters:
-        - $ref: '#/components/parameters/ParcelId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/ParcelRecordCreate'}
-      responses:
-        '201':
-          description: 已写入
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ParcelRecordResult'}
-        '200':
-          description: 同 record_id 同内容重放
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ParcelRecordResult'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409': {$ref: '#/components/responses/Conflict'}
-        '422': {$ref: '#/components/responses/ValidationError'}
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 components:
-  parameters:
-    PersonId:
-      name: person_id
-      in: path
-      required: true
-      schema: {type: string, minLength: 1, maxLength: 100}
-    EventId:
-      name: event_id
-      in: path
-      required: true
-      schema: {type: string, minLength: 1, maxLength: 100}
-    ParcelId:
-      name: parcel_id
-      in: path
-      required: true
-      schema: {type: string, minLength: 1, maxLength: 100}
   responses:
-    NotFound:
-      description: 资源不存在
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/Error'}
     Conflict:
-      description: 同 ID 内容不同，或状态冲突
+      description: human_id 已存在
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
@@ -409,7 +148,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Unavailable:
-      description: 依赖故障，不得伪装为空结果
+      description: 依赖故障，不得伪装为判断结果
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
@@ -444,379 +183,138 @@ components:
               reason: {type: string}
     PersonProfileCreate:
       type: object
-      required: [person_id, feature, dimensions, model_name, model_version, first_seen_at]
+      required: [human_id, feature, first_seen_at]
       additionalProperties: false
       properties:
-        person_id: {type: string, minLength: 1, maxLength: 100}
+        human_id:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 边缘生成的唯一字符串
         feature:
           type: array
+          minItems: 512
+          maxItems: 512
           items: {type: number}
-          description: 长度必须等于 dimensions；不得含 NaN、Inf，不得全零
-        dimensions: {type: integer, minimum: 1, description: '白名单默认 [512]'}
-        model_name: {type: string, minLength: 1, maxLength: 100}
-        model_version: {type: string, minLength: 1, maxLength: 100}
-        first_seen_at: {$ref: '#/components/schemas/Timestamp'}
-        source_camera_id: {type: [string, 'null'], maxLength: 100}
-    PersonProfileMeta:
-      type: object
-      properties:
-        person_id: {type: string}
-        dimensions: {type: integer}
-        model_name: {type: string}
-        model_version: {type: string}
-        feature_sha256: {type: string}
-        cover_media_status: {type: string, enum: [available, missing]}
-        first_seen_at: {$ref: '#/components/schemas/Timestamp'}
-        source_camera_id: {type: [string, 'null']}
-        created_at: {$ref: '#/components/schemas/Timestamp'}
-    PersonProfileDetail:
-      allOf:
-        - {$ref: '#/components/schemas/PersonProfileMeta'}
-        - type: object
-          required: [feature]
-          properties:
-            feature:
-              type: array
-              items: {type: number}
+          description: 恰好 512 个数，有限且不全为零
+        first_seen_at:
+          $ref: '#/components/schemas/Timestamp'
     PersonProfileCreateResult:
       type: object
-      required: [person_id, requested_person_id, replayed, duplicate_detected, profile]
+      required: [id, human_id, first_seen_at, cover_available]
       properties:
-        person_id: {type: string, description: 实际命中的档案 ID，精确重复时与请求不同}
-        requested_person_id: {type: string}
-        replayed: {type: boolean}
-        duplicate_detected: {type: boolean}
-        profile: {$ref: '#/components/schemas/PersonProfileMeta'}
-    PersonProfileList:
+        id: {type: integer, format: int64}
+        human_id: {type: string}
+        first_seen_at:
+          $ref: '#/components/schemas/Timestamp'
+        cover_available: {type: boolean}
+    PersonExistenceCheckRequest:
       type: object
-      required: [items, limit, next_cursor]
-      properties:
-        items:
-          type: array
-          items: {$ref: '#/components/schemas/PersonProfileDetail'}
-        limit: {type: integer}
-        next_cursor: {type: [string, 'null']}
-    EdgeFrameManifest:
-      type: object
-      required: [evidence_id, file_name, captured_at]
+      required: [feature, similarity_threshold]
       additionalProperties: false
       properties:
-        evidence_id: {type: string, minLength: 1, maxLength: 100}
-        file_name: {type: string, maxLength: 255}
-        captured_at: {$ref: '#/components/schemas/Timestamp'}
+        feature:
+          type: array
+          minItems: 512
+          maxItems: 512
+          items: {type: number}
+          description: 探针特征，恰好 512 个数，有限且不全为零
+        similarity_threshold:
+          type: number
+          minimum: -1
+          maximum: 1
+          description: 余弦相似度阈值，范围 -1 到 1（含两端）
+    PersonExistenceCheckResponse:
+      type: object
+      required: [exists, human_id, similarity, similarity_threshold, metric]
+      properties:
+        exists:
+          type: boolean
+          description: 最大余弦相似度达到阈值时为 true
+        human_id:
+          type: [string, 'null']
+          description: 命中档案的 human_id，未命中时为 null
+        similarity:
+          type: [number, 'null']
+          description: 与全部档案比较得到的最高余弦相似度；档案表为空时为 null
+        similarity_threshold:
+          type: number
+        metric:
+          type: string
+          enum: [cosine]
+          description: 本版固定为余弦相似度
     EdgeRecordingManifest:
       type: object
-      required: [recording_id, camera_id, config_version, started_at, ended_at, file_name]
+      required: [started_at, ended_at, file_name]
       additionalProperties: false
       properties:
-        recording_id: {type: string, minLength: 1, maxLength: 100}
-        camera_id: {type: string, minLength: 1, maxLength: 100}
-        config_version: {type: string, minLength: 1, maxLength: 100}
-        started_at: {$ref: '#/components/schemas/Timestamp'}
-        ended_at: {$ref: '#/components/schemas/Timestamp'}
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+        ended_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: 必须晚于 started_at
         file_name: {type: string, maxLength: 255}
     EdgeEventManifest:
       type: object
-      required: [event_id, action, person_id, start_at, end_at]
+      required: [human_id, action, camera_id, started_at, ended_at]
       additionalProperties: false
       properties:
-        event_id: {type: string, minLength: 1, maxLength: 100}
+        human_id:
+          type: [string, 'null']
+          maxLength: 100
+          description: 键必须出现，未识别到人物传 null；非空时必须已建档
         action: {type: string, enum: [in, out, interaction]}
-        person_id: {type: [string, 'null'], maxLength: 100, description: 键必须出现，未识别到人物传 null}
-        start_at: {$ref: '#/components/schemas/Timestamp'}
-        end_at: {$ref: '#/components/schemas/Timestamp'}
-        shelf_id: {type: [string, 'null'], maxLength: 100, description: 仅 interaction 必填}
-        shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20, description: 仅 interaction 必填}
-        frames:
+        camera_id: {type: string, minLength: 1, maxLength: 100}
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+        ended_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: 不得早于 started_at，且在录像窗口内
+    EdgeActionImageManifest:
+      type: object
+      required: [file_name, captured_at]
+      additionalProperties: false
+      properties:
+        file_name: {type: string, maxLength: 255}
+        captured_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: 该帧的绝对时间，须在录像窗口内且严格递增
+    EdgeActionDetailManifest:
+      type: object
+      required: [shelf_id, levels, images]
+      additionalProperties: false
+      properties:
+        shelf_id: {type: string, minLength: 1, maxLength: 100}
+        levels:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: 自下而上 1 到 20
+        images:
           type: array
-          items: {$ref: '#/components/schemas/EdgeFrameManifest'}
-          description: 仅 interaction 必填且恰好 5 项；in/out 必须缺省或为空数组
+          minItems: 5
+          maxItems: 5
+          items: {$ref: '#/components/schemas/EdgeActionImageManifest'}
+          description: 恰好 5 项，数组顺序即帧序 1 到 5
     EdgeManifest:
       type: object
-      required: [schema_version, recording, event]
+      required: [recording, event]
       additionalProperties: false
       properties:
-        schema_version: {type: string, enum: [edge-0.1]}
         recording: {$ref: '#/components/schemas/EdgeRecordingManifest'}
         event: {$ref: '#/components/schemas/EdgeEventManifest'}
-    EdgeRecordingResult:
+        action_detail:
+          anyOf:
+            - {$ref: '#/components/schemas/EdgeActionDetailManifest'}
+            - type: 'null'
+          description: 仅 interaction 必填对象；in 与 out 必须缺省或为 null
+    EdgeUploadResult:
       type: object
-      required: [recording_id, event_id, replayed, event_type, started_at, duration_ms, start_offset_ms, end_offset_ms, frames, review]
+      required: [recording_id, event_id, action, action_detail_ids]
       properties:
-        recording_id: {type: string}
-        event_id: {type: string}
-        replayed: {type: boolean}
-        event_type: {type: string, enum: [enter_zone, leave_zone, shelf_interaction]}
-        started_at: {$ref: '#/components/schemas/Timestamp'}
-        duration_ms: {type: integer, minimum: 1}
-        start_offset_ms: {type: integer, minimum: 0}
-        end_offset_ms: {type: integer, minimum: 0}
-        frames:
+        recording_id: {type: integer, format: int64}
+        event_id: {type: integer, format: int64}
+        action: {type: string, enum: [in, out, interaction]}
+        action_detail_ids:
           type: array
-          items:
-            type: object
-            required: [evidence_id, frame_index, offset_ms]
-            properties:
-              evidence_id: {type: string}
-              frame_index: {type: integer, minimum: 1, maximum: 5}
-              offset_ms: {type: integer, minimum: 0}
-        review:
-          type: [object, 'null']
-          properties:
-            status: {type: string, enum: [pending, running, completed, failed]}
-    RecordingSummary:
-      type: object
-      properties:
-        recording_id: {type: string}
-        camera_id: {type: string}
-        config_version: {type: string}
-        started_at: {type: [string, 'null'], format: date-time}
-        duration_ms: {type: integer}
-        media_status: {type: string, enum: [available, missing]}
-    FrameSummary:
-      type: object
-      properties:
-        evidence_id: {type: string}
-        frame_index: {type: integer}
-        offset_ms: {type: integer}
-        captured_at: {type: [string, 'null'], format: date-time}
-        media_status: {type: string, enum: [available, missing]}
-    InteractionReviewSummary:
-      type: object
-      required: [status]
-      properties:
-        status: {type: string, enum: [pending, running, completed, failed]}
-        verdict: {type: [string, 'null'], enum: [consistent, inconsistent, inconclusive, null]}
-        error_code: {type: [string, 'null']}
-    EventDetail:
-      type: object
-      required: [event_id, event_type, observation_status, detection_source, person_id, shelf_id, shelf_level, start_offset_ms, end_offset_ms, recording, frames]
-      properties:
-        event_id: {type: string}
-        event_type: {type: string, enum: [enter_zone, leave_zone, shelf_interaction]}
-        observation_status: {type: string}
-        detection_source: {type: string}
-        person_id: {type: [string, 'null']}
-        shelf_id: {type: [string, 'null'], description: 对应库列 events.zone_id}
-        shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20}
-        start_offset_ms: {type: integer, minimum: 0}
-        end_offset_ms: {type: integer, minimum: 0}
-        start_at: {type: [string, 'null'], format: date-time}
-        end_at: {type: [string, 'null'], format: date-time}
-        summary: {type: [string, 'null']}
-        recording: {$ref: '#/components/schemas/RecordingSummary'}
-        frames:
-          type: array
-          items: {$ref: '#/components/schemas/FrameSummary'}
-        interaction_review:
-          type: [object, 'null']
-          allOf:
-            - {$ref: '#/components/schemas/InteractionReviewSummary'}
-    InteractionReview:
-      type: object
-      required: [edge_review_id, event_id, status, attempts]
-      properties:
-        edge_review_id: {type: string}
-        event_id: {type: string}
-        status: {type: string, enum: [pending, running, completed, failed]}
-        verdict: {type: [string, 'null'], enum: [consistent, inconsistent, inconclusive, null]}
-        observed_shelf_id: {type: [string, 'null']}
-        observed_shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20}
-        description: {type: [string, 'null']}
-        model_key: {type: [string, 'null']}
-        model_version: {type: [string, 'null']}
-        embedding_id: {type: [string, 'null']}
-        error_code: {type: [string, 'null']}
-        attempts: {type: integer, minimum: 0}
-        created_at: {$ref: '#/components/schemas/Timestamp'}
-        started_at: {type: [string, 'null'], format: date-time}
-        finished_at: {type: [string, 'null'], format: date-time}
-        updated_at: {$ref: '#/components/schemas/Timestamp'}
-    ParcelCreate:
-      type: object
-      required: [parcel_id, parcel_no]
-      additionalProperties: false
-      properties:
-        parcel_id: {type: string, minLength: 1, maxLength: 100}
-        parcel_no: {type: string, minLength: 1, maxLength: 100, description: 原样保存，不去前导零，不转数值}
-    ParcelCreateResult:
-      type: object
-      required: [parcel_id, parcel_no, replayed]
-      properties:
-        parcel_id: {type: string}
-        parcel_no: {type: string}
-        replayed: {type: boolean}
-        created_at: {$ref: '#/components/schemas/Timestamp'}
-    Location:
-      type: object
-      required: [shelf_id, shelf_level]
-      properties:
-        shelf_id: {type: string}
-        shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20}
-    LastInbound:
-      type: object
-      properties:
-        record_id: {type: string}
-        shelf_id: {type: string}
-        shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20}
-        occurred_at: {$ref: '#/components/schemas/Timestamp'}
-        operator_id: {type: string}
-    ParcelDetail:
-      type: object
-      required: [parcel_id, parcel_no, status, current_location, last_inbound]
-      properties:
-        parcel_id: {type: string}
-        parcel_no: {type: string}
-        status: {type: string, enum: [pending, in_stock, outbound]}
-        current_location:
-          type: [object, 'null']
-          allOf:
-            - {$ref: '#/components/schemas/Location'}
-        last_inbound:
-          type: [object, 'null']
-          allOf:
-            - {$ref: '#/components/schemas/LastInbound'}
-        created_at: {$ref: '#/components/schemas/Timestamp'}
-    ParcelRecordCreate:
-      type: object
-      required: [record_id, record_type, operator_id]
-      additionalProperties: false
-      properties:
-        record_id: {type: string, minLength: 1, maxLength: 100}
-        record_type: {type: string, enum: [inbound, outbound]}
-        shelf_id: {type: [string, 'null'], description: 入库必填，出库必须缺省或 null}
-        shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20, description: 入库必填，出库必须缺省或 null}
-        operator_id: {type: string, minLength: 1, maxLength: 100}
-    ParcelRecord:
-      type: object
-      required: [record_id, sequence_no, parcel_id, record_type, shelf_id, shelf_level, operator_id, occurred_at]
-      properties:
-        record_id: {type: string}
-        sequence_no: {type: integer, format: int64}
-        parcel_id: {type: string}
-        record_type: {type: string, enum: [inbound, outbound]}
-        shelf_id: {type: [string, 'null']}
-        shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20}
-        operator_id: {type: string}
-        occurred_at: {$ref: '#/components/schemas/Timestamp'}
-    ParcelRecordResult:
-      type: object
-      required: [record, replayed, parcel]
-      properties:
-        record: {$ref: '#/components/schemas/ParcelRecord'}
-        replayed: {type: boolean}
-        parcel:
-          type: object
-          required: [status, current_location]
-          properties:
-            status: {type: string, enum: [pending, in_stock, outbound]}
-            current_location:
-              type: [object, 'null']
-              allOf:
-                - {$ref: '#/components/schemas/Location'}
-    ParcelRecordList:
-      type: object
-      required: [items, limit, next_after_sequence_no]
-      properties:
-        items:
-          type: array
-          items: {$ref: '#/components/schemas/ParcelRecord'}
-        limit: {type: integer}
-        next_after_sequence_no: {type: [integer, 'null'], format: int64}
-    LostSearchRequest:
-      type: object
-      required: [parcel_no]
-      additionalProperties: false
-      properties:
-        parcel_no: {type: string, minLength: 1, maxLength: 100}
-        as_of:
-          type: [string, 'null']
-          format: date-time
-          description: 缺省为服务端当前 UTC
-        window_start: {type: [string, 'null'], format: date-time}
-        window_end: {type: [string, 'null'], format: date-time}
-        include_unknown_events: {type: boolean, default: true}
-    LostAnchor:
-      type: object
-      properties:
-        record_id: {type: string}
-        shelf_id: {type: string}
-        shelf_level: {type: [integer, 'null'], minimum: 1, maximum: 20}
-        occurred_at: {$ref: '#/components/schemas/Timestamp'}
-        operator_id: {type: string}
-    LostWindow:
-      type: object
-      properties:
-        start: {$ref: '#/components/schemas/Timestamp'}
-        end: {$ref: '#/components/schemas/Timestamp'}
-        window_source: {type: string, enum: [derived, manual]}
-        anchor_outbound_at: {type: [string, 'null'], format: date-time}
-    LostCoverage:
-      type: object
-      properties:
-        published_recording_count: {type: [integer, 'null']}
-        uncovered_recording_count: {type: [integer, 'null']}
-        matched_event_count: {type: [integer, 'null']}
-    LostCandidate:
-      type: object
-      required: [person_id, tier, event_ids, verdicts, review_statuses, cover_available]
-      properties:
-        person_id: {type: string}
-        tier: {type: string, enum: [A, B]}
-        event_ids:
-          type: array
-          items: {type: string}
-        first_interaction_at: {$ref: '#/components/schemas/Timestamp'}
-        last_interaction_at: {$ref: '#/components/schemas/Timestamp'}
-        verdicts:
-          type: array
-          items: {type: [string, 'null'], enum: [consistent, inconsistent, inconclusive, null]}
-        review_statuses:
-          type: array
-          items: {type: [string, 'null'], enum: [pending, running, completed, failed, null]}
-        cover_available: {type: boolean}
-    UnknownEventItem:
-      type: object
-      properties:
-        event_id: {type: string}
-        recording_id: {type: string}
-        start_at: {$ref: '#/components/schemas/Timestamp'}
-        end_at: {$ref: '#/components/schemas/Timestamp'}
-        review_status: {type: [string, 'null'], enum: [pending, running, completed, failed, null]}
-        verdict: {type: [string, 'null'], enum: [consistent, inconsistent, inconclusive, null]}
-    UnknownEvents:
-      type: object
-      required: [count, items]
-      properties:
-        count: {type: integer, minimum: 0}
-        items:
-          type: array
-          items: {$ref: '#/components/schemas/UnknownEventItem'}
-    LostSearchResponse:
-      type: object
-      required: [conclusion, parcel, as_of, anchor, window, coverage, candidates, unknown_events, note]
-      properties:
-        conclusion:
-          type: string
-          enum: [candidates_found, only_unknown_events, no_candidates_in_coverage, location_incomplete]
-        parcel:
-          type: object
-          required: [parcel_id, parcel_no]
-          properties:
-            parcel_id: {type: string}
-            parcel_no: {type: string}
-        as_of: {$ref: '#/components/schemas/Timestamp'}
-        anchor:
-          type: [object, 'null']
-          allOf:
-            - {$ref: '#/components/schemas/LostAnchor'}
-        window:
-          type: [object, 'null']
-          allOf:
-            - {$ref: '#/components/schemas/LostWindow'}
-        coverage: {$ref: '#/components/schemas/LostCoverage'}
-        candidates:
-          type: array
-          items: {$ref: '#/components/schemas/LostCandidate'}
-        unknown_events: {$ref: '#/components/schemas/UnknownEvents'}
-        note: {type: string}
+          items: {type: integer, format: int64}
