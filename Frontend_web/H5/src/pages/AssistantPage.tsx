@@ -3,17 +3,14 @@ import { useNavigate } from "react-router";
 import {
   Check, ChevronLeft, Clock3, CornerDownLeft, Film, LayoutGrid, LoaderCircle, MapPin, Sparkles, Square,
 } from "lucide-react";
-import {
-  createConversation, createMessage, createPlan, getEvent, listConversations,
-  newId, startRun, stopRun,
-} from "../api/client";
+import { newId } from "../api/client";
 import type { Plan, Query, Run, StationEvent } from "../api/types";
 import { BrandMark } from "../components/BrandMark";
 import { EvidenceFrame } from "../components/EvidenceFrame";
 import { EmptyState, IconButton, Sheet, Spinner, Tag } from "../components/ui";
 import { SOURCE_LABEL, errorMessage, eventTypeLabel, offsetLabel, rangeLabel, timeLabel } from "../format";
 import { useLoad } from "../hooks";
-import { cameraName, useStation } from "../station";
+import AgentPage from "./AgentPage";
 
 const PROMPTS = [
   "这段录像里有哪些人物活动?",
@@ -34,8 +31,12 @@ interface Turn {
 }
 
 export default function AssistantPage() {
+  return import.meta.env.VITE_TRACE_MODE === "mock" ? <DemoAssistantPage /> : <AgentPage />;
+}
+
+function DemoAssistantPage() {
   const navigate = useNavigate();
-  const { station } = useStation();
+  const station = useLoad(() => import("../api/mock"), []);
   const [conversationId, setConversationId] = useState(() => newId("conv"));
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
@@ -50,9 +51,10 @@ export default function AssistantPage() {
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [turns]);
 
   const data = station.data;
-  const recordings = data?.recordings ?? [];
+  const recordings = data?.mockRecordings.filter(item => item.publication_status === "published") ?? [];
   const recording = recordings.find((r) => r.recording_id === recordingId) ?? recordings[0];
-  const camera = recording ? data?.cameras.find((c) => c.camera_id === recording.camera_id) : undefined;
+  const camera = data?.mockCameras.find(item => item.camera_id === recording?.camera_id);
+  const cameraName = (id: string) => data?.mockCameras.find(item => item.camera_id === id)?.name ?? id;
   const zones = camera?.zones ?? [];
   const zone = zones.find((z) => z.zone_id === zoneId) ?? zones[0];
   const scope: Query | null = recording && zone ? {
@@ -66,7 +68,7 @@ export default function AssistantPage() {
 
   const submit = async (textRaw = question) => {
     const text = textRaw.trim();
-    if (!scope || !text || submitting || running) return;
+    if (!data || !scope || !text || submitting || running) return;
     setSubmitting(true);
     const turnId = newId("msg");
     const optimistic: Turn = {
@@ -75,9 +77,9 @@ export default function AssistantPage() {
     };
     setTurns((prev) => [...prev, optimistic]);
     try {
-      await createConversation(conversationId);
-      await createMessage(conversationId, turnId, text);
-      const plan = await createPlan(turnId, scope);
+      data.mockCreateMessage(conversationId, turnId, text);
+      await new Promise(resolve => setTimeout(resolve, 650));
+      const plan = data.mockCreatePlan(scope);
       patchTurn(turnId, { plan, planStatus: "draft" });
       setQuestion("");
     } catch (error) {
@@ -88,7 +90,7 @@ export default function AssistantPage() {
   };
 
   const confirmPlan = async (turn: Turn) => {
-    if (!turn.plan) return;
+    if (!data || !turn.plan) return;
     patchTurn(turn.id, { planStatus: "running", activeStep: 0 });
     // Reveal steps progressively so the in-progress state is legible, then
     // settle on the authoritative run returned by the service.
@@ -100,7 +102,8 @@ export default function AssistantPage() {
     }, 420);
     timers.current.push(timer);
     try {
-      const run = await startRun(newId("run"), turn.id, turn.plan);
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const run = data.mockStartRun(newId("run"), turn.id, turn.plan);
       patchTurn(turn.id, { run, planStatus: "done", activeStep: TOOL_STEPS.length });
     } catch (error) {
       patchTurn(turn.id, { planStatus: "failed", error });
@@ -110,7 +113,7 @@ export default function AssistantPage() {
   const stopCurrent = async (turn: Turn) => {
     if (!turn.run) { patchTurn(turn.id, { planStatus: "failed" }); return; }
     try {
-      const run = await stopRun(turn.run.run_id);
+      const run = (await import("../api/mock")).mockStopRun(turn.run.run_id);
       patchTurn(turn.id, { run, planStatus: "done" });
     } catch { /* keep current card */ }
   };
@@ -172,7 +175,7 @@ export default function AssistantPage() {
         {data && recordings.length > 0 && (
           <div className="chip-row" aria-label="查询范围">
             <button type="button" className="chip" onClick={() => setOverlay("recording")}>
-              <Film size={13} aria-hidden />{recording ? cameraName(data, recording.camera_id) : "录像"}
+              <Film size={13} aria-hidden />{recording ? cameraName(recording.camera_id) : "录像"}
             </button>
             <button type="button" className="chip" disabled={!recording} onClick={() => setOverlay("zone")}>
               <MapPin size={13} aria-hidden />{zone?.name ?? zone?.zone_id ?? "区域"}
@@ -205,7 +208,7 @@ export default function AssistantPage() {
               <button key={item.recording_id} type="button"
                 className={"option option--stacked" + (item.recording_id === recording?.recording_id ? " is-selected" : "")}
                 onClick={() => { setRecordingId(item.recording_id); setZoneId(null); setOverlay(null); }}>
-                <span>{cameraName(data, item.camera_id)} · {offsetLabel(item.duration_ms)}</span>
+                <span>{cameraName(item.camera_id)} · {offsetLabel(item.duration_ms)}</span>
                 <span className="tag-row">
                   {SOURCE_LABEL[item.source_mode] && <Tag tone="blue">{SOURCE_LABEL[item.source_mode]}</Tag>}
                   <span className="muted">入库 {timeLabel(item.created_at)}</span>
@@ -312,7 +315,7 @@ function RunResult({ run }: { run: Run }) {
       for (const card of eventCards) {
         if (card.kind !== "event_evidence") continue;
         try {
-          const bundle = await getEvent(card.event_id);
+          const bundle = (await import("../api/mock")).mockGetEvent(card.event_id);
           loaded[card.event_id] = bundle.event;
         } catch { /* card still renders from payload */ }
       }
@@ -370,7 +373,7 @@ function RunResult({ run }: { run: Run }) {
 }
 
 function HistorySheet({ onClose, onNew }: { onClose: () => void; onNew: () => void }) {
-  const history = useLoad((signal) => listConversations(signal), []);
+  const history = useLoad(async () => (await import("../api/mock")).mockListConversations(), []);
   const items = history.data?.items ?? [];
   return (
     <Sheet title="历史会话" onClose={onClose}

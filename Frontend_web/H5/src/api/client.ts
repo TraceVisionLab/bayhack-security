@@ -69,7 +69,7 @@ export function requireId(value: string): string {
   return value;
 }
 
-function queryString(params: Record<string, string | number | undefined | null>): string {
+export function queryString(params: Record<string, string | number | undefined | null>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null) search.set(key, String(value));
@@ -82,15 +82,16 @@ interface RequestOptions {
   method?: "GET" | "POST";
   body?: unknown;
   signal?: AbortSignal;
+  accept?: string;
 }
 
-async function realRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function requestResponse(path: string, options: RequestOptions = {}): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${current.baseUrl}${path}`, {
       method: options.method ?? (options.body === undefined ? "GET" : "POST"),
       headers: {
-        Accept: "application/json",
+        Accept: options.accept ?? "application/json",
         ...(current.bearer ? { Authorization: `Bearer ${current.bearer}` } : {}),
         ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
@@ -100,17 +101,30 @@ async function realRequest<T>(path: string, options: RequestOptions = {}): Promi
       cache: "no-store",
     });
   } catch (error) {
+    options.signal?.throwIfAborted();
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError(0, "network_unavailable");
   }
   if (!response.ok) {
     let code = "http_error";
+    let requestId = response.headers.get("X-Request-ID") ?? undefined;
+    let message: string | undefined;
     try {
-      const body = (await response.json()) as { error?: { code?: unknown } };
-      if (typeof body.error?.code === "string") code = body.error.code;
+      type ErrorBody = { code?: unknown; message?: unknown; request_id?: unknown };
+      const body = (await response.json()) as (ErrorBody & { error?: ErrorBody }) | null;
+      const detail = body?.error ?? body;
+      if (typeof detail?.code === "string") code = detail.code;
+      if (typeof detail?.message === "string") message = detail.message;
+      if (typeof detail?.request_id === "string") requestId = detail.request_id;
     } catch { /* non-JSON error body keeps the generic code */ }
-    throw new ApiError(response.status, code);
+    options.signal?.throwIfAborted();
+    throw new ApiError(response.status, code, requestId, message);
   }
+  return response;
+}
+
+async function realRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await requestResponse(path, options);
   return (await response.json()) as T;
 }
 

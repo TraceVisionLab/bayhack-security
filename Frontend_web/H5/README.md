@@ -16,16 +16,18 @@ npm run build        # tsc + vite build,产物 dist/(不提交)
 npm run preview
 ```
 
-## 数据源:mock ↔ 真实后端切换
+## 追溯助手联调
 
-默认 `mock` 模式,全部数据来自 `src/api/mock.ts`,无后端即可完整演示(含 AI 追溯分析流程、人工审核本地持久化)。
+运行 `npm run dev` 后打开 [AI 追溯](http://localhost:5173/trace)。默认通过同源 `/api/v1` 请求真实后端，Vite 代理到 `http://127.0.0.1:18000`。其他页面由全局数据源配置控制，默认使用演示数据。
 
-接入真实后端时,在「我的 → 设置 → 服务设置」切换为真实模式并填写:
+在 `Backend` 目录配置模型凭据并启动 `docker compose up -d backend`，访问 `http://127.0.0.1:18000/health` 检查服务。首问创建会话，后续提问复用会话，刷新会从服务器重新读取消息。默认查询全部范围，可按录像和货架筛选。点击引用卡可查看事件、原始关键帧和录像。
 
-- 服务地址:默认同源 `/api/v1`(开发环境由 Vite 代理到 `VITE_API_BASE`,默认 `http://127.0.0.1:8000`)
-- 访问凭据:Bearer Token(存 localStorage,仅开发联调)
+可在 H5 目录的 `.env.local` 或启动命令的环境变量中设置以下选项。修改后重启 Vite，生产构建需重新打包。
 
-接口层集中在 `src/api/client.ts`,路径与参考后端契约(`/user`、`/cameras`、`/recordings`、`/events`、`/alarm-messages`、`/review-records`、`/agent/*`)一一对应;`src/api/types.ts` 为两端共用类型。后端就绪后只需保证返回同形状 JSON,页面无需改动。可替换点见代码注释(`LivePreview` 的 canvas 流、`EvidenceFrame` 的 SVG 关键帧、孪生场景的 mock 尺寸)。
+- `VITE_API_BASE=http://127.0.0.1:18000` 指定开发代理目标，填写协议、主机和端口即可。
+- `VITE_TRACE_MODE=mock` 启用离线演示和原有的计划确认流程。
+
+生产环境需将同源 `/api/v1` 转发到后端，支持 SSE 实时转发和录像 Range 请求。执行 `npm run test:agent` 可验证流式读取、超时、异常与停止。
 
 ## 路由
 
@@ -35,16 +37,16 @@ npm run preview
 | `/devices/:cameraId` | 设备详情:大播放器、语音/录像/抓拍/全屏、PTZ 云台、报警、录像回放进度定位、存储与云存储、设备信息 |
 | `/events` | 事件:录像选择、按区域/类型筛选、覆盖提示、时间线 |
 | `/events/:eventId` | 事件详情:关键帧翻页与缩略图、人工审核提交、时间线、跳转孪生 |
-| `/trace` | AI 追溯:选录像与区域、示例问题、计划确认、执行步骤、结论与证据卡、历史会话 |
+| `/trace` | AI 追溯、范围筛选、流式问答、证据核查、历史会话 |
 | `/twin` | 数字孪生(页签页,上栏与底部导航同其他页签):嵌入仓库 `3D_generation/` 的驿站孪生页面(按现场录像还原的场景、多人行程时间线、机位视角);mock 模式放它自带的回放,真实模式读后端,`?event=<整数事件号>` 定位到该事件 |
 | `/messages` | 消息中心:报警/离线汇总、未读标记、跳转事件或设备 |
-| `/profile` | 我的:审核记录搜索与详情、服务设置(mock/real 切换) |
+| `/profile` | 我的、审核记录搜索与详情、用户信息 |
 
 ## 源码结构
 
 ```text
 src/
-  api/          types、client(唯一服务入口,mock/real 双模)、mock(样例数据)、errors
+  api/          client、mock、agentClient、agentStream、类型与错误处理
   components/   底部导航、Sheet、Tag、状态块、LivePreview(canvas 实时预览)、EvidenceFrame(SVG 关键帧)
   pages/        首页、设备详情、事件、事件详情、追溯、孪生、消息中心、我的
   format.ts     标签文案与时间格式化
@@ -55,7 +57,6 @@ src/
 
 ## 说明
 
-- 实时画面与关键帧当前为程序化绘制的演示画面;真实接入时替换 `LivePreview` / `EvidenceFrame` 内部渲染,组件契约不变。
-- AI 追溯为 mock 模拟分析(本地检索事件生成结论卡),切换真实模式后走后端 `/agent/*` 接口与 SSE 需按契约补齐。
+- 演示模式的实时画面与关键帧使用 `LivePreview` / `EvidenceFrame` 程序化绘制。
 - 数字孪生页面在仓库根目录的 `3D_generation/`(说明见该目录的 README)。`twin3d.plugin.js` 在开发时把它托管在同源的 `/twin3d/`,构建时拷进 `dist/twin3d/`,所以开发和构建都需要仓库里有这个目录;页面自己经同源 `/api/v1` 读后端。
 - `src/pages/TwinPage.tsx` 是之前手搭的示意场景,已不挂路由。

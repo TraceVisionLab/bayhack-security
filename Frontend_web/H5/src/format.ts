@@ -90,6 +90,10 @@ export function clockLabel(iso: string | null | undefined): string {
 export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return "操作未完成,请稍后重试。";
   const { status, code } = error;
+  if (code === "agent_timeout") return "助手响应超时，请重试。";
+  if (code === "agent_stream_interrupted") return "生成中断，请重试。";
+  if (code === "session_busy") return "当前会话正在生成回答，请稍后重试。";
+  if (code === "dependency_unavailable") return "服务暂时不可用，请稍后重试。";
   if (code === "not_configured") return "尚未连接后端服务,请稍后重试。";
   if (code === "network_unavailable") return "网络连接失败,请检查网络后重试。";
   if (status === 401) return "登录状态已失效,请重新登录。";

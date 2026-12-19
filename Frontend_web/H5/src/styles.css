@@ -615,6 +615,11 @@ p { margin: 0; }
 .run-steps__dot { width: 13px; height: 13px; flex: none; border-radius: 50%; border: 2px solid var(--line-strong); }
 .run-result__status { color: var(--green); display: block; margin-bottom: 4px; }
 .run-card__text { margin-bottom: 4px; }
+.trace-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace-text .tag { white-space: normal; }
+.trace-text .result-card__head { flex-wrap: wrap; }
+.trace-text .result-card__frames { width: 100%; }
+.run-result .run-live__head { position: sticky; top: 0; background: white; min-width: 175px; gap: 16px; }
 .run-result__cards { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
 .result-card {
   display: flex; flex-direction: column; gap: 7px; text-align: left; width: 100%;
