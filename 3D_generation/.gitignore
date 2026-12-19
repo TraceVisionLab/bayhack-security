@@ -1,0 +1,4 @@
+replay-seed.json
+__pycache__/
+# 监控录像不进仓库：放在本机的 media/ 里，或由服务托管（见 README）
+media/*.mp4
