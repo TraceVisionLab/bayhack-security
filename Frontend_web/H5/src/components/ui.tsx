@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ArrowUp, Box, CalendarClock, ChevronLeft, Home, ScanSearch, Settings2, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, CalendarClock, ChevronLeft, Home, ScanSearch, Settings2, TriangleAlert, X } from "lucide-react";
 import { errorMessage } from "../format";
 import { useReveal } from "../hooks";
 
@@ -45,6 +45,28 @@ export function Spinner(props: { label?: string }) {
   );
 }
 
+/** Shimmer placeholder used while data is loading; multi-line via `lines`. */
+export function Skeleton(props: { width?: number | string; height?: number; radius?: number; lines?: number; className?: string }) {
+  const cls = "trace-skeleton" + (props.className ? ` ${props.className}` : "");
+  const lines = props.lines ?? 0;
+  if (lines > 1) {
+    return (
+      <span className={cls + " trace-skeleton--lines"} aria-hidden>
+        {Array.from({ length: lines }, (_, i) => (
+          <i key={i} style={{ height: props.height ?? 12, width: i === lines - 1 ? "62%" : "100%" }} />
+        ))}
+      </span>
+    );
+  }
+  return (
+    <span
+      className={cls}
+      aria-hidden
+      style={{ width: props.width ?? "100%", height: props.height ?? 12, borderRadius: props.radius ?? 6 }}
+    />
+  );
+}
+
 export function Reveal(props: { children: ReactNode; className?: string; delay?: number }) {
   const { ref, visible } = useReveal();
   return (
@@ -60,6 +82,7 @@ export function Reveal(props: { children: ReactNode; className?: string; delay?:
 
 export function ScrollToTop() {
   const [visible, setVisible] = useState(false);
+  const [composerH, setComposerH] = useState(0);
   const { pathname } = useLocation();
   useEffect(() => {
     const container = document.querySelector<HTMLElement>(".trace__body");
@@ -68,7 +91,11 @@ export function ScrollToTop() {
     update();
     const target = container ?? window;
     target.addEventListener("scroll", update, { passive: true });
-    return () => target.removeEventListener("scroll", update);
+    const composer = document.querySelector<HTMLElement>(".composer");
+    setComposerH(composer?.offsetHeight ?? 0);
+    const observer = composer ? new ResizeObserver(() => setComposerH(composer.offsetHeight)) : null;
+    if (composer) observer?.observe(composer);
+    return () => { target.removeEventListener("scroll", update); observer?.disconnect(); };
   }, [pathname]);
   const toTop = () => {
     const container = document.querySelector<HTMLElement>(".trace__body");
@@ -79,6 +106,7 @@ export function ScrollToTop() {
     <button
       type="button"
       className={`scroll-top${visible ? " is-visible" : ""}`}
+      style={composerH ? { bottom: composerH + 12 } : undefined}
       aria-label="返回顶部"
       onClick={toTop}
       tabIndex={visible ? 0 : -1}
@@ -133,8 +161,7 @@ export function Sheet(props: {
 const NAV_ITEMS = [
   { to: "/", label: "首页", icon: Home },
   { to: "/events", label: "事件", icon: CalendarClock },
-  { to: "/trace", label: "追溯", icon: ScanSearch, center: true },
-  { to: "/twin", label: "孪生", icon: Box },
+  { to: "/trace", label: "追溯", icon: ScanSearch },
   { to: "/profile", label: "我的", icon: Settings2 },
 ] as const;
 
@@ -147,22 +174,15 @@ export function BottomNav() {
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const isActive = active(item.to);
-        if ("center" in item && item.center) {
-          return (
-            <button key={item.to} type="button" aria-current={isActive ? "page" : undefined}
-              className={"bottom-nav__center" + (isActive ? " is-active" : "")}
-              onClick={() => navigate(item.to)} aria-label={item.label}>
-              <span className="bottom-nav__orb"><Icon size={22} /></span>
-              <span>{item.label}</span>
-            </button>
-          );
-        }
         return (
           <button key={item.to} type="button" aria-current={isActive ? "page" : undefined}
             className={"bottom-nav__item" + (isActive ? " is-active" : "")}
             onClick={() => navigate(item.to)}>
-            <Icon size={21} />
-            <span>{item.label}</span>
+            <span className="bottom-nav__icon" aria-hidden>
+              <Icon size={22} strokeWidth={isActive ? 2.4 : 2} />
+            </span>
+            <span className="bottom-nav__label">{item.label}</span>
+            <span className="bottom-nav__mark" aria-hidden />
           </button>
         );
       })}

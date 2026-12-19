@@ -1,66 +1,56 @@
 # 设计
 
-## 1. 孪生拆成可嵌入的舞台组件
+## 1. 孪生以 iframe 卡片嵌入设备详情页
 
-`pages/TwinPage.tsx` 拆成两部分：
+孪生本体是 `<repo>/3D_generation` 的静态页（`index.html` + `main.js`，由 `twin3d.plugin.js` 以同源 `/twin3d/` 托管，H5 页面已通过 `meta[name="station-twin"]` 校验它是否加载成功）。不再重写三维场景，直接复用：
 
-- `components/TwinStage.tsx`：场景搭建、渲染循环、轨道控制、外观切换、图层开关、视角预设。对外只暴露属性，不依赖路由。
-- `twin/journey.ts`：纯函数时间模型，输入事件列表和当前时间，输出人物状态。不碰 three.js，可单独验证。
+- 新增 `components/StationTwin.tsx`：负责 iframe 地址、加载遮罩、失败重试、与 iframe 的 `postMessage` 通信。
+- 地址参数：`?embed=card` 始终带上；mock 模式加 `source=replay`；真实模式且事件号为纯数字时加 `event=<id>`。
+- 加载完成前显示 `.twin-stage__cover` + `Spinner`，失败显示错误与「重试」（重新挂载 iframe）；成功时 iframe 淡入。
 
-`TwinStage` 属性：
+## 2. 孪生页卡片模式（3D_generation）
 
-| 属性 | 含义 |
-| --- | --- |
-| `timeMs` | 录像内时间偏移，由外部时间轴驱动 |
-| `events` | 该录像的事件列表（`start_offset_ms` / `end_offset_ms` / `shelf_level` / `event_type` / `person_id`） |
-| `className` | 外层类名，用于在设备页里控制高度 |
-
-场景只建一次；`timeMs` / `events` 变化通过 ref 写进渲染循环，不重建场景（现有实现里事件是异步到达的，场景 effect 依赖空数组，导致标签不更新，这次一并修掉）。
-
-## 2. 时间模型（twin/journey.ts）
-
-参考 `station-twin/journey.js` 的做法：只做算术，把「时间 → 人物在哪、在做什么」算出来。
-
-每条事件对应一段行程：
-
-| 阶段 | 时间窗 | 人物状态 |
-| --- | --- | --- |
-| `approach` | `start - 3000ms` → `start` | 从门口沿过道匀速走到货架前 |
-| `active` | `start` → `end` | 站在货架前，手臂伸向事件所在层 |
-| `leave` | `end` → `end + 2500ms` | 转身离开并淡出 |
-| 区间外 | — | 人物不可见 |
-
-- 多条事件时间窗重叠时，优先取 `active`，其次取距离当前时间最近的一条。
-- 路径点固定在场景坐标里：门口 `(-1.3, 0, 1.9)` → 过道 `(-0.2, 0, 1.0)` → 货架前 `(1.37, 0, 0.03)`，与现有场景的货架 A、门口摄像头位置一致。
-- 走路时身体朝前进方向，站定后转向货架；伸手时手臂抬起指向事件所在层的层板高度。
-- 当前事件对应的货架层加高亮，标签显示「P001 · 取件 第 3 层」这类文字。
+- `index.html` 头部脚本在 `html` 上按地址栏 `embed=card` 打 `card` 类。
+- `html.card` 样式：隐藏孪生自带的时间线 `#timeline`（`--tl` 归 0），三维画面 `#view` / `#camview` 撑满 iframe；窄屏下「显示设置」面板默认收起（`main.js` 启动时 `setFolded(true)`），需要时点「展开」。
+- `main.js` 新增 `message` 监听（只接受 `e.source === window.parent`）：
+  - `twin:seek { ms, startedAt }`：`api` 模式（共同时钟）按 `T = (startedAt + ms - data.origin) / 1000` 换算，其余按 `T = ms / 1000`；调用 `setPlaying(false)` 后 `seek(T)`（`seek` 内部会 clamp 到 `tl.range`）。
+  - `twin:play { on }`：`setPlaying(on)`。
+- 启动完成（`window.__twin` 就绪）后向 `parent` 发送 `{ type: "twin:ready" }`，外层收到后再补发当前 `seek` 与 `play`，避免加载前的消息丢失。
 
 ## 3. 设备详情页的「视频查看」模块
 
-把现有「录像回放」卡片升级为「视频查看」，自上而下：
+把现有「录像回放」卡片升级为「视频查看」，放在云台 PTZ 之后、报警消息之前：
 
-1. 孪生舞台（高度约 320px，移动端占满宽度）。
-2. 舞台控制条：精模/白模分段、视角 chip（横向滑动）、视锥/标注/自动旋转三个开关 chip。
-3. 时间轴：保留现有进度条和事件刻度，拖动即改 `scrubMs`，孪生随之变化。
-4. 关键帧跳转：保留现有「最近关键帧」逻辑。
+1. 卡片头：标题「视频查看」 + 播放/暂停按钮（控制孪生动画）+ 时长 Tag。
+2. 孪生舞台 `.twin-stage`（移动端约 340px 高，宽屏约 420px）。
+3. 时间轴：保留现有进度条和事件刻度，拖动或点击刻度即改 `scrubMs` 并暂停孪生；`scrubMs` 变化时向孪生发送 `twin:seek`。
+4. `scrubber__labels` 与「最近关键帧」跳转保持不变。
+
+事件详情页「在数字孪生中查看」进入对应摄像头的设备页并带 `?event=` 与 `?t=<start_offset_ms>`；设备页用 `t` 初始化 `scrubMs`（自动定位并 seek 孪生），`event` 透传给孪生 iframe（仅纯数字事件号）。
 
 页面顺序：实时画面 → 控制条 → 云台 PTZ → **视频查看** → 报警消息 → 存储入口 → 设备信息。
 
 ## 4. 入口调整
 
-- 删除 `/twin` 路由和 `pages/TwinPage.tsx`。
-- 首页「数字孪生」快捷入口改为进入第一台设备的详情页。
-- 事件详情页右上角「在数字孪生中查看」改为进入对应录像摄像头的设备页，并带上 `?event=` 与 `?t=`，进入后时间轴直接定位到该事件。
+- 删除 `/twin` 路由（命中兜底重定向到首页）、`pages/TwinEmbedPage.tsx`、`pages/TwinPage.tsx`（旧的手写三维页，已不挂路由）。
+- 首页「数字孪生」快捷入口与菜单项改为进入第一台在线（或第一台）设备的详情页。
+- 事件详情页右上角「在数字孪生中查看」改为进入对应录像摄像头的设备页，并带上 `?event=` 与 `?t=`。
 
 ## 5. 底部导航
 
 去掉「孪生」后剩四项：首页、事件、追溯、我的。四个等分平铺，取消中间凸起的圆形按钮：
 
-- 激活项：图标与文字用品牌蓝，图标下方加一条短指示条。
-- 追溯项：图标保留渐变圆底作为品牌识别，但不再凸起、不再压住列表内容。
-- 导航栏整体加高一点的安全区留白，图标 22px、文字 11px。
+- 激活项：图标与文字用品牌蓝，图标下方加一条短指示条（`.bottom-nav__mark`）。
+- 追溯项：图标保留渐变圆底作为品牌识别，但不凸起、不压住列表内容。
+- 导航栏整体加高一点的安全区留白（`--nav-h: 72px`），图标 22px、文字 11px。
 
 ## 6. 样式
 
-- 孪生相关样式从整页布局改为卡片内布局：`.twin__layout` 等整页规则删除，新增 `.twin-stage`、`.twin-stage__hud`、`.twin-stage__bar`。
-- 底部导航样式整体替换。
+- 删除整页孪生样式（`.page--twin3d`、`.twin3d*`、`.twin__*`、`.twin-cam*`、`.twin-event*` 等）及 `pages/TwinPage.tsx`。
+- 新增 `.twin-stage`、`.twin-stage__frame`、`.twin-stage__cover`、`.video-view__tools`、`.video-view__stage`。
+- 底部导航样式整体替换（去掉 `.bottom-nav__center` / `.bottom-nav__orb`）。
+
+## 7. 影响范围
+
+- 改动：`3D_generation/index.html`、`3D_generation/main.js`、`Frontend_web/H5/src/components/StationTwin.tsx`（新增）、`Frontend_web/H5/src/pages/DeviceDetailPage.tsx`、`Frontend_web/H5/src/pages/HomePage.tsx`、`Frontend_web/H5/src/pages/EventDetailPage.tsx`、`Frontend_web/H5/src/pages/TwinEmbedPage.tsx`（删除）、`Frontend_web/H5/src/pages/TwinPage.tsx`（删除）、`Frontend_web/H5/src/App.tsx`、`Frontend_web/H5/src/components/ui.tsx`、`Frontend_web/H5/src/styles.css`
+- 不改：`src/api/*`、后端接口、`twin3d.plugin.js`

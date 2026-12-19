@@ -6,7 +6,7 @@
 import { ApiError } from "./errors";
 import type {
   AlarmMessage, Camera, Conversation, DeviceGroup, EventBundle, EventList, Evidence,
-  Message, Plan, Query, Recording, Review, Run, StationEvent, User,
+  Message, Plan, Query, Recording, Review, Run, StationEvent, ToolCall, ToolName, User,
 } from "./types";
 
 export const mockUser: User = {
@@ -299,7 +299,18 @@ const mockMessages: Message[] = [
     run_id: "run_seed_1", created_at: "2026-09-17T12:31:05+08:00",
   },
 ];
-const mockRuns = new Map<string, Run>();
+interface MockRunState {
+  final: Run;
+  calls: ToolCall[];
+  next: number;
+  polls: number;
+  base: number;
+  status: "running" | "completed" | "stopped";
+  result: Run | null;
+}
+const mockRunStates = new Map<string, MockRunState>();
+// Scripted tool calls of a mock run; each poll reveals one or two more until all are done.
+const MOCK_TOOL_PLAN: ToolName[] = ["load_skill", "read_recording", "search_events", "get_event", "get_evidence"];
 
 export function mockListConversations(): { items: Conversation[]; next_cursor: string | null } {
   return { items: mockConversations, next_cursor: null };
@@ -334,6 +345,19 @@ export function mockCreatePlan(scope: Query): Plan {
   };
 }
 
+function mockProgress(state: MockRunState, running: boolean): ToolCall[] {
+  return state.calls.slice(0, state.next).map((call, i) => {
+    const started = state.base + i * 380;
+    if (running && i === state.next - 1) {
+      return { ...call, status: "running" as const, started_at: new Date(started).toISOString(), finished_at: null };
+    }
+    return {
+      ...call, status: "completed" as const,
+      started_at: new Date(started).toISOString(), finished_at: new Date(started + 320).toISOString(),
+    };
+  });
+}
+
 export function mockStartRun(runId: string, inputMessageId: string, plan: Plan): Run {
   const scope = plan.query;
   const events = mockEvents.filter((e) => e.recording_id === scope.recording_id && e.zone_id === scope.zone_id);
@@ -342,8 +366,9 @@ export function mockStartRun(runId: string, inputMessageId: string, plan: Plan):
     (EVIDENCE_BY_EVENT.get(e.event_id) ?? []).map((ev) => ({
       event_id: e.event_id, evidence_id: ev.evidence_id, offset_ms: ev.offset_ms, media_status: ev.media_status,
     })));
-  const now = new Date().toISOString();
-  const run: Run = {
+  const base = Date.now();
+  // Built up front, revealed step by step from mockGetRun.
+  const final: Run = {
     run_id: runId,
     conversation_id: "",
     input_message_id: inputMessageId,
@@ -388,23 +413,80 @@ export function mockStartRun(runId: string, inputMessageId: string, plan: Plan):
       ],
     },
     error: null,
-    created_at: now,
-    finished_at: now,
+    created_at: new Date(base).toISOString(),
+    finished_at: new Date(base).toISOString(),
   };
-  mockRuns.set(runId, run);
-  return run;
+  const calls: ToolCall[] = MOCK_TOOL_PLAN.map((tool, i) => ({
+    call_id: `${runId}_call_${i + 1}`,
+    sequence: i + 1,
+    tool,
+    status: "running",
+    started_at: new Date(base + i * 380).toISOString(),
+    finished_at: null,
+  }));
+  const state: MockRunState = { final, calls, next: 2, polls: 0, base, status: "running", result: null };
+  mockRunStates.set(runId, state);
+  return {
+    ...final, status: "running", summary: null, references: [], cards: null, error: null,
+    finished_at: null, progress: mockProgress(state, true),
+  };
 }
 
 export function mockGetRun(runId: string): Run {
-  const found = mockRuns.get(runId);
-  if (!found) throw new ApiError(404, "not_found");
-  return found;
+  const state = mockRunStates.get(runId);
+  if (!state) throw new ApiError(404, "not_found");
+  if (state.status !== "running" && state.result) return state.result;
+  // 1, 1, 2 calls per poll: roughly three polls until the scripted run finishes.
+  state.next = Math.min(state.calls.length, state.next + (state.polls < 2 ? 1 : 2));
+  state.polls += 1;
+  if (state.next >= state.calls.length) {
+    const result: Run = {
+      ...state.final,
+      finished_at: new Date(state.base + state.polls * 400).toISOString(),
+      progress: mockProgress(state, false),
+    };
+    state.result = result;
+    state.status = "completed";
+    return result;
+  }
+  return {
+    ...state.final, status: "running", summary: null, references: [], cards: null, error: null,
+    finished_at: null, progress: mockProgress(state, true),
+  };
 }
 
 export function mockStopRun(runId: string): Run {
-  const found = mockGetRun(runId);
-  const stopped: Run = { ...found, status: "stopped", finished_at: new Date().toISOString() };
-  mockRuns.set(runId, stopped);
+  const state = mockRunStates.get(runId);
+  if (!state) throw new ApiError(404, "not_found");
+  if (state.result) return state.result;
+  const finishedAt = new Date().toISOString();
+  const progress = state.calls.slice(0, state.next).map((call, i) => (
+    i === state.next - 1
+      ? { ...call, status: "cancelled" as const, finished_at: finishedAt }
+      : { ...call, status: "completed" as const, finished_at: call.finished_at ?? finishedAt }
+  ));
+  const stopped: Run = {
+    ...state.final,
+    status: "stopped",
+    summary: null,
+    references: [],
+    cards: {
+      version: 1,
+      run_id: runId,
+      query: state.final.plan.query,
+      cards: [{
+        kind: "run_status",
+        title: "核查已停止",
+        status: "stopped",
+        detail: "已停止本次核查,已读取的内容不再继续整理。",
+      }],
+    },
+    error: null,
+    finished_at: finishedAt,
+    progress,
+  };
+  state.result = stopped;
+  state.status = "stopped";
   return stopped;
 }
 export const MAIN_RECORDING_ID = REC_MAIN;

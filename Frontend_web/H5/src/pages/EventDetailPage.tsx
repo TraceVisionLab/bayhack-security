@@ -79,9 +79,9 @@ export default function EventDetailPage() {
     <div className="page page--plain">
       <div className="ambient" aria-hidden />
       <SubHeader title="事件详情" back="/events"
-        right={event ? (
+        right={event && recording ? (
           <IconButton label="在数字孪生中查看" className="glass-btn"
-            onClick={() => navigate(`/twin?event=${encodeURIComponent(event.event_id)}`)}>
+            onClick={() => navigate(`/devices/${encodeURIComponent(recording.camera_id)}?event=${encodeURIComponent(event.event_id)}&t=${event.start_offset_ms}`)}>
             <Box size={19} />
           </IconButton>
         ) : undefined} />

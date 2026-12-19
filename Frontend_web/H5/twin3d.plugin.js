@@ -1,6 +1,7 @@
 // The station twin is a static, no-build page kept in <repo>/3D_generation.
-// This plugin puts it on the H5's own origin at /twin3d/ so that /twin can embed it
-// and it reaches the backend through the same /api proxy as the rest of the app:
+// This plugin puts it on the H5's own origin at /twin3d/ so that the device page's
+// 视频查看 card can embed it (same-origin iframe + postMessage) and it reaches the
+// backend through the same /api proxy as the rest of the app:
 //   dev    files are read straight from 3D_generation on every request
 //   build  the same files are copied into <outDir>/twin3d
 // Plain JS on purpose: the project has no Node typings (see twin3d.plugin.d.ts).

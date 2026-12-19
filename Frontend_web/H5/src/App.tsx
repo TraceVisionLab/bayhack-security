@@ -6,7 +6,6 @@ import EventsPage from "./pages/EventsPage";
 import HomePage from "./pages/HomePage";
 import MessagesPage from "./pages/MessagesPage";
 import ProfilePage from "./pages/ProfilePage";
-import TwinEmbedPage from "./pages/TwinEmbedPage";
 import { ScrollToTop } from "./components/ui";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -20,8 +19,7 @@ export default function App() {
         <Route path="/events" element={<EventsPage />} />
         <Route path="/events/:eventId" element={<EventDetailPage />} />
         <Route path="/trace" element={<AssistantPage />} />
-        {/* The station twin from <repo>/3D_generation. pages/TwinPage.tsx is the earlier hand-built scene, no longer routed. */}
-        <Route path="/twin" element={<TwinEmbedPage />} />
+        {/* The station twin lives inside DeviceDetailPage's 视频查看 card; /twin falls through to "/". */}
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/login" element={<LoginPage />} />
