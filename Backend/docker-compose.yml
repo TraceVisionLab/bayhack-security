@@ -1,0 +1,27 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bayhack-backend
+    ports:
+      - "8000:8000"
+    environment:
+      # Local single-container defaults. The database listens only on
+      # container-localhost (port 5432 is not published); change these
+      # values before any non-local deployment.
+      PGDATABASE: bayhack
+      PGUSER: postgres
+      MEDIA_ROOT: /data/media
+      MIGRATIONS_DIR: /app/migrations
+    volumes:
+      - bayhack-data:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 12
+
+volumes:
+  bayhack-data:
