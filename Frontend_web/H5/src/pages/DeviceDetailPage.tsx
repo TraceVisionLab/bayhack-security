@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   Camera as CameraIcon, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Cloud,
-  Crosshair, Expand, HardDrive, Mic, MicOff, Video, VideoOff,
+  Crosshair, Expand, HardDrive, Mic, MicOff, Pause, Play, Video, VideoOff,
 } from "lucide-react";
 import { getCamera, listAlarms, listEvents } from "../api/client";
 import type { AlarmMessage, Camera, StationEvent } from "../api/types";
 import { EvidenceFrame } from "../components/EvidenceFrame";
 import { LivePreview } from "../components/LivePreview";
+import { StationTwin, type TwinSeek } from "../components/StationTwin";
 import { BottomNav, EmptyState, ErrorState, IconButton, Spinner, StatusPill, Tag } from "../components/ui";
 import { OBSERVATION_LABEL, clockLabel, eventTypeLabel, offsetLabel, rangeLabel, timeLabel } from "../format";
 import { useLoad } from "../hooks";
@@ -15,6 +16,7 @@ import { useStation } from "../station";
 
 export default function DeviceDetailPage() {
   const { cameraId = "" } = useParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const { station } = useStation();
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -22,7 +24,10 @@ export default function DeviceDetailPage() {
   const [recording, setRecording] = useState(false);
   const [flash, setFlash] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [scrubMs, setScrubMs] = useState<number | null>(null);
+  const initialT = Number(params.get("t"));
+  const [scrubMs, setScrubMs] = useState<number | null>(Number.isFinite(initialT) && initialT > 0 ? initialT : null);
+  const [twinPlaying, setTwinPlaying] = useState(true);
+  const twinEvent = params.get("event");
   const playerRef = useRef<HTMLDivElement | null>(null);
   const talkStart = useRef(0);
 
@@ -44,6 +49,15 @@ export default function DeviceDetailPage() {
   const alarmsLoad = useLoad<AlarmMessage[]>((signal) => listAlarms(signal), [cameraId]);
   const alarms = (alarmsLoad.data ?? []).filter((a) => a.camera_id === cameraId);
   const events = eventsLoad.data ?? [];
+  const scrubValue = scrubMs == null ? null : Math.max(0, Math.min(duration, scrubMs));
+  const twinSeek = useMemo<TwinSeek | null>(
+    () => (scrubValue == null ? null : { ms: scrubValue, startedAt: mainRecording?.started_at ?? null }),
+    [scrubValue, mainRecording?.started_at],
+  );
+  const scrubTo = (ms: number) => {
+    setScrubMs(ms);
+    setTwinPlaying(false);
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -152,6 +166,54 @@ export default function DeviceDetailPage() {
               </section>
             )}
 
+            <section className="card video-view" aria-label="视频查看">
+              <div className="card__head-row">
+                <h3 className="card__title">视频查看</h3>
+                <div className="video-view__tools">
+                  <button type="button" className={"video-view__play" + (twinPlaying ? " is-on" : "")}
+                    aria-label={twinPlaying ? "暂停孪生动画" : "播放孪生动画"} aria-pressed={twinPlaying}
+                    onClick={() => setTwinPlaying((v) => !v)}>
+                    {twinPlaying ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}
+                    {twinPlaying ? "暂停" : "播放"}
+                  </button>
+                  <Tag tone={mainRecording ? "blue" : "gray"}>{mainRecording ? `时长 ${rangeLabel(0, duration)}` : "无录像"}</Tag>
+                </div>
+              </div>
+              <StationTwin eventId={twinEvent} seek={twinSeek} playing={twinPlaying} className="video-view__stage" />
+              {mainRecording ? (
+                <>
+                  <div className="play-scrub">
+                    <input type="range" className="scrubber" min={0} max={duration} step={1000}
+                      value={scrubValue ?? 0} aria-label="播放进度"
+                      onChange={(e) => scrubTo(Number(e.target.value))} />
+                    {events.map((e) => (
+                      <button key={e.event_id} type="button"
+                        className={"play-tick " + (e.observation_status === "candidate" ? "is-candidate" : "is-observed")}
+                        style={{ left: `${duration ? (e.start_offset_ms / duration) * 100 : 0}%` }}
+                        aria-label={`${eventTypeLabel(e.event_type)} ${rangeLabel(e.start_offset_ms, e.end_offset_ms)}`}
+                        title={`${eventTypeLabel(e.event_type)} · ${rangeLabel(e.start_offset_ms, e.end_offset_ms)}`}
+                        onClick={() => scrubTo(e.start_offset_ms)} />
+                    ))}
+                  </div>
+                  <div className="scrubber__labels mono">
+                    <span>{offsetLabel(scrubValue ?? 0)}</span>
+                    <span>{rangeLabel(0, duration)}</span>
+                  </div>
+                  {frameAt && scrubMs != null ? (
+                    <button type="button" className="frame-jump"
+                      onClick={() => navigate(`/events/${encodeURIComponent(frameAt.event.event_id)}?recording=${encodeURIComponent(mainRecording.recording_id)}`)}>
+                      <span className="frame-jump__label">最近关键帧 · {offsetLabel(frameAt.event.start_offset_ms)}</span>
+                      <FramesStrip event={frameAt.event} />
+                    </button>
+                  ) : (
+                    <p className="sheet-note">拖动时间轴定位关键帧，孪生画面同步跟随。</p>
+                  )}
+                </>
+              ) : (
+                <p className="sheet-note">该镜头暂无已发布录像，仍可查看孪生动画。</p>
+              )}
+            </section>
+
             <section className="card" aria-label="报警消息">
               <h3 className="card__title">报警消息</h3>
               {alarms.length === 0 ? (
@@ -176,56 +238,19 @@ export default function DeviceDetailPage() {
               )}
             </section>
 
-            <section className="card" aria-label="录像回放">
-              <div className="card__head-row">
-                <h3 className="card__title">录像回放</h3>
-                <Tag tone={mainRecording ? "blue" : "gray"}>{mainRecording ? `时长 ${rangeLabel(0, duration)}` : "无录像"}</Tag>
-              </div>
-              {mainRecording ? (
-                <>
-                  <div className="play-scrub">
-                    <input type="range" className="scrubber" min={0} max={duration} step={1000}
-                      value={scrubMs ?? 0} aria-label="播放进度"
-                      onChange={(e) => setScrubMs(Number(e.target.value))} />
-                    {events.map((e) => (
-                      <button key={e.event_id} type="button"
-                        className={"play-tick " + (e.observation_status === "candidate" ? "is-candidate" : "is-observed")}
-                        style={{ left: `${duration ? (e.start_offset_ms / duration) * 100 : 0}%` }}
-                        aria-label={`${eventTypeLabel(e.event_type)} ${rangeLabel(e.start_offset_ms, e.end_offset_ms)}`}
-                        title={`${eventTypeLabel(e.event_type)} · ${rangeLabel(e.start_offset_ms, e.end_offset_ms)}`}
-                        onClick={() => setScrubMs(e.start_offset_ms)} />
-                    ))}
-                  </div>
-                  <div className="scrubber__labels mono">
-                    <span>{offsetLabel(scrubMs ?? 0)}</span>
-                    <span>{rangeLabel(0, duration)}</span>
-                  </div>
-                  {frameAt && scrubMs != null ? (
-                    <button type="button" className="frame-jump"
-                      onClick={() => navigate(`/events/${encodeURIComponent(frameAt.event.event_id)}?recording=${encodeURIComponent(mainRecording.recording_id)}`)}>
-                      <span className="frame-jump__label">最近关键帧 · {offsetLabel(frameAt.event.start_offset_ms)}</span>
-                      <FramesStrip event={frameAt.event} />
-                    </button>
-                  ) : (
-                    <p className="sheet-note">拖动进度条定位到事件关键帧。</p>
-                  )}
-                </>
-              ) : (
-                <EmptyState title="暂无已发布录像" detail="该镜头暂无可回放录像,事件仍可按区域检索。" />
-              )}
-            </section>
-
             <section className="entry-row">
               <div className="mini-stat">
                 <HardDrive size={18} aria-hidden />
-                <span><strong>{camera.storage_pct}%</strong><small>本地存储</small></span>
+                <strong>{camera.storage_pct}%</strong>
+                <small>本地存储</small>
                 <span className="mini-stat__bar"><i style={{ width: `${camera.storage_pct}%` }} /></span>
               </div>
               <button type="button" className="mini-stat mini-stat--button"
                 onClick={() => setToast("云存储:画面一动就录,自动安全存云端")}>
                 <Cloud size={18} aria-hidden />
-                <span><strong>云存储</strong><small>偷不走·砸不烂·不怕丢失</small></span>
-                <ChevronRight size={16} aria-hidden />
+                <strong>云存储</strong>
+                <ChevronRight size={16} aria-hidden className="mini-stat__chev" />
+                <small>偷不走·砸不烂·不怕丢失</small>
               </button>
             </section>
 

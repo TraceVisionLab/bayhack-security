@@ -49,6 +49,11 @@ export default function HomePage() {
   const onlineCount = data?.cameras.filter((c) => c.online === "online").length ?? 0;
   const totalCount = data?.cameras.length ?? 0;
   const eventCount = data?.recordings.length ?? 0;
+  // 孪生已并入设备详情页的「视频查看」，快捷入口直接进第一台在线（或第一台）设备的详情页
+  const twinCamera = data?.cameras.find((c) => c.online === "online") ?? data?.cameras[0];
+  const openTwin = () => {
+    if (twinCamera) navigate(`/devices/${encodeURIComponent(twinCamera.camera_id)}`);
+  };
 
   const setMute = (key: string, until: number) => {
     setMutes({ ...mutes, [key]: until });
@@ -125,7 +130,7 @@ export default function HomePage() {
             <span><strong>AI 追溯</strong><small>查询人物与证据</small></span>
             <ChevronRight size={15} aria-hidden />
           </button>
-          <button type="button" className="device-action" onClick={() => navigate("/twin")}>
+          <button type="button" className="device-action" onClick={openTwin} disabled={!twinCamera}>
             <Box size={18} aria-hidden />
             <span><strong>数字孪生</strong><small>查看现场模型</small></span>
             <ChevronRight size={15} aria-hidden />
@@ -195,7 +200,7 @@ export default function HomePage() {
             <button type="button" className="option" onClick={() => navigate("/messages")}>
               消息中心{unread > 0 ? <Tag tone="red">{unread} 未读</Tag> : null}
             </button>
-            <button type="button" className="option" onClick={() => navigate("/twin")}>打开驿站数字孪生</button>
+            <button type="button" className="option" disabled={!twinCamera} onClick={() => { close(); openTwin(); }}>打开驿站数字孪生</button>
             <button type="button" className="option" onClick={() => navigate("/profile")}>审核记录</button>
           </div>
           <p className="sheet-note">

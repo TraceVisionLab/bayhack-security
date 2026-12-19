@@ -2168,6 +2168,20 @@ window.__twin = {
   refresh, poll, setSource, showEvent, clipAt, lit,
 };
 
+// 被外层页面（H5 设备详情页的「视频查看」）嵌在卡片里时：外层时间轴用 postMessage 把时刻传进来
+window.addEventListener('message', (e) => {
+  if (window.self === window.top || e.source !== window.parent) return;
+  const msg = e.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'twin:seek') {
+    // 录像内偏移（ms）+ 录像开始钟点 → 时间线秒数：有共同时钟按 data.origin 换算，回放数据直接按秒
+    const ms = Number(msg.ms) || 0, zero = msg.startedAt ? Date.parse(msg.startedAt) : NaN;
+    setPlaying(false);
+    seek(absolute() && Number.isFinite(zero) ? (zero + ms - data.origin) / 1000 : ms / 1000);
+  } else if (msg.type === 'twin:play') setPlaying(!!msg.on);
+});
+if (window.self !== window.top) window.parent.postMessage({ type: 'twin:ready', mode: data.mode }, '*');
+
 // ---------- 渲染循环 ----------
 function resize() {
   const { clientWidth: w, clientHeight: h } = view;
