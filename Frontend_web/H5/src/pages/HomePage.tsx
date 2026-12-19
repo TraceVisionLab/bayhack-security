@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
-  Bell, BellOff, Box, ChevronDown, ChevronRight, Menu, MessageSquareText,
-  Play, RefreshCw, ScanSearch,
+  Bell, BellOff, Box, ChevronDown, ChevronRight, Clock3, Eye, Menu, MessageSquareText,
+  Play, RefreshCw, ScanSearch, Search,
 } from "lucide-react";
 import { listAlarms } from "../api/client";
 import type { Camera } from "../api/types";
 import { EvidenceFrame } from "../components/EvidenceFrame";
 import { LivePreview } from "../components/LivePreview";
+import { BrandWordmark, BRAND_SLOGAN, BRAND_TAGLINE } from "../components/BrandMark";
 import { BottomNav, EmptyState, ErrorState, IconButton, Sheet, Spinner, StatusPill, Tag } from "../components/ui";
 import { ONLINE_LABEL, timeLabel } from "../format";
 import { useLoad, useLocalPreference, useNow, useTilt } from "../hooks";
@@ -22,6 +23,7 @@ export default function HomePage() {
   const [site, setSite] = useLocalPreference<string>("bayhack.site", "全部站点");
   const [mutes, setMutes] = useLocalPreference<Record<string, number>>("bayhack.mutes", {});
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "online" | "offline">("all");
   const now = useNow(1000);
   const mutedUntil = mutes[site] ?? 0;
   const muted = mutedUntil > now;
@@ -35,10 +37,11 @@ export default function HomePage() {
     return visible
       .map((group) => ({
         group,
-        cameras: data.cameras.filter((c) => c.group_id === group.group_id),
+        cameras: data.cameras.filter((c) => c.group_id === group.group_id &&
+          (statusFilter === "all" || c.online === statusFilter)),
       }))
       .filter((entry) => entry.cameras.length > 0);
-  }, [data, site]);
+  }, [data, site, statusFilter]);
 
   const onlineCount = data?.cameras.filter((c) => c.online === "online").length ?? 0;
   const totalCount = data?.cameras.length ?? 0;
@@ -53,32 +56,43 @@ export default function HomePage() {
   return (
     <div className="page">
       <div className="ambient" aria-hidden />
-      <header className="home-header">
-        <button type="button" className="brand-mark" onClick={() => setOverlay("sites")} aria-haspopup="dialog" aria-label="切换站点">
-          <span className="brand-mark__shield">
-            <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden>
-              <path fill="#eaf4ff" d="M16 2l10 6v8c0 7-4.5 11.5-10 14C10.5 27.5 6 23 6 16V8z" opacity="0.95" />
-              <circle cx="16" cy="15" r="4.5" fill="#0a2547" />
-            </svg>
-          </span>
-          <span className="brand-mark__text">
-            <strong>BayHack</strong>
-            <small>SECURITY</small>
-          </span>
-          <ChevronDown size={16} aria-hidden />
-        </button>
-        <div className="home-header__actions">
-          <IconButton label={muted ? "恢复通知" : "静音通知"} className="glass-btn"
-            onClick={() => (muted ? setMute(site, 0) : setOverlay("mute"))}>
-            {muted ? <BellOff size={20} className="text-amber" /> : <Bell size={20} />}
-            {unread > 0 && !muted && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
-          </IconButton>
-          <IconButton label="消息中心" className="glass-btn" onClick={() => navigate("/messages")}>
-            <MessageSquareText size={20} />
-            {unread > 0 && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
-          </IconButton>
+      <section className="brand-hero" aria-label="品牌与站点态势">
+        <div className="brand-hero__top">
+          <div className="brand-hero__row">
+            <BrandWordmark tone="dark" onClick={() => setOverlay("sites")} ariaLabel={`切换站点，当前${site}`} />
+            <div className="brand-hero__actions">
+              <IconButton label={muted ? "恢复通知" : "静音通知"} className="glass-btn"
+                onClick={() => (muted ? setMute(site, 0) : setOverlay("mute"))}>
+                {muted ? <BellOff size={20} className="text-amber" /> : <Bell size={20} />}
+                {unread > 0 && !muted && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
+              </IconButton>
+              <IconButton label="消息中心" className="glass-btn" onClick={() => navigate("/messages")}>
+                <MessageSquareText size={20} />
+                {unread > 0 && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
+              </IconButton>
+            </div>
+          </div>
         </div>
-      </header>
+        <div className="brand-hero__panel">
+        <p className="brand-hero__slogan">{BRAND_SLOGAN}</p>
+        <p className="brand-hero__sub">{BRAND_TAGLINE} · 当前站点 {site}</p>
+        <button type="button" className="brand-search" onClick={() => navigate("/trace")} aria-label="AI 追溯搜索">
+          <Search size={17} aria-hidden />
+          <span>问 AI：哪件快递、哪个人经过了这里…</span>
+        </button>
+        <div className="brand-stats tabular" aria-label="站点态势">
+          <div><strong>{onlineCount}</strong><small>在线</small></div>
+          <div><strong>{totalCount - onlineCount}</strong><small>离线</small></div>
+          <div><strong>{unread}</strong><small>未读报警</small></div>
+          <div><strong>{totalCount}</strong><small>镜头总数</small></div>
+        </div>
+        <button type="button" className="hero-entry" onClick={() => setOverlay("preview")}>
+          <span className="hero-entry__icon"><Play size={16} fill="currentColor" /></span>
+          <span><strong>多画面预览</strong><small>{totalCount} 路镜头</small></span>
+          <ChevronRight size={16} aria-hidden />
+        </button>
+        </div>
+      </section>
 
       {muted && (
         <p className="mute-note" role="status">
@@ -87,25 +101,6 @@ export default function HomePage() {
       )}
 
       <main className="page__content">
-        <section className="hero-stats" aria-label="安防态势">
-          <div className="hero-stats__main">
-            <span className="hero-stats__label">站点态势 · {site}</span>
-            <div className="hero-stats__numbers">
-              <span><strong>{onlineCount}</strong><small>在线</small></span>
-              <span className="hero-stats__sep" aria-hidden />
-              <span><strong>{totalCount - onlineCount}</strong><small>离线</small></span>
-              <span className="hero-stats__sep" aria-hidden />
-              <span><strong>{unread}</strong><small>未读报警</small></span>
-            </div>
-            <span className="hero-stats__ring" style={{ "--pct": `${totalCount ? (onlineCount / totalCount) * 100 : 0}%` } as React.CSSProperties} aria-hidden />
-          </div>
-          <button type="button" className="hero-entry" onClick={() => setOverlay("preview")}>
-            <span className="hero-entry__icon"><Play size={16} fill="currentColor" /></span>
-            <span><strong>多画面预览</strong><small>{totalCount} 路镜头</small></span>
-            <ChevronRight size={16} aria-hidden />
-          </button>
-        </section>
-
         <div className="entry-row">
           <button type="button" className="entry-card entry-card--ai" onClick={() => navigate("/trace")}>
             <ScanSearch size={20} aria-hidden />
@@ -118,6 +113,15 @@ export default function HomePage() {
         <div className="section-title">
           <h2>全部设备</h2>
           <IconButton label="设备列表菜单" className="glass-btn" onClick={() => setOverlay("menu")}><Menu size={20} /></IconButton>
+        </div>
+        <div className="chip-row" role="tablist" aria-label="设备状态">
+          {([["all", "全部设备"], ["online", "在线"], ["offline", "离线"]] as const).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={statusFilter === key}
+              className={"chip" + (statusFilter === key ? " is-active" : "")}
+              onClick={() => setStatusFilter(key)}>
+              {label}
+            </button>
+          ))}
         </div>
 
         {station.error ? (
@@ -233,15 +237,31 @@ function CameraCard({ camera }: { camera: Camera }) {
         <h3>{camera.name}</h3>
         <StatusPill online={camera.online} />
       </div>
-      <button type="button" className="camera-card__media"
-        onClick={() => navigate(`/devices/${encodeURIComponent(camera.camera_id)}`)}
-        aria-label={`查看${camera.name}的实时画面与事件`}>
-        <LivePreview camera={camera} className="camera-card__preview" />
-        <span className="camera-card__titlebar">
-          <span>{camera.camera_id}</span>
-          <span>{camera.zones.length} 个区域</span>
+      <span className="camera-card__mediawrap">
+        <button type="button" className="camera-card__media"
+          onClick={() => navigate(`/devices/${encodeURIComponent(camera.camera_id)}`)}
+          aria-label={`查看${camera.name}的实时画面与事件`}>
+          <LivePreview camera={camera} className="camera-card__preview" />
+          <span className="camera-card__titlebar">
+            <span>{camera.camera_id}</span>
+            <span>{camera.zones.length} 个区域</span>
+          </span>
+        </button>
+        <span className="camera-card__quick">
+          <button type="button" className="quick-act" aria-label={`查看${camera.name}实时画面`}
+            onClick={() => navigate(`/devices/${encodeURIComponent(camera.camera_id)}`)}>
+            <Eye size={16} />
+          </button>
+          <button type="button" className="quick-act" aria-label={`查看${camera.name}录像回放`}
+            onClick={() => navigate(`/devices/${encodeURIComponent(camera.camera_id)}`)}>
+            <Clock3 size={16} />
+          </button>
+          <button type="button" className="quick-act" aria-label="查看报警消息"
+            onClick={() => navigate("/messages")}>
+            <Bell size={16} />
+          </button>
         </span>
-      </button>
+      </span>
       <div className="camera-card__foot">
         <span className="muted">{camera.model} · {camera.ip}</span>
         <span className="camera-card__tags">

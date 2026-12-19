@@ -665,3 +665,127 @@ p { margin: 0; }
   .welcome__orb, .spinner, .spin, .status-pill--online .status-pill__dot, .rec-dot { animation: none; }
   .tilt { transition: none; }
 }
+
+/* === ParTrace brand layer (2026 redesign) === */
+:root {
+  --ink: #0e2242;
+  --navy-1: #071a38;
+  --navy-2: #0d3670;
+  --navy-3: #1463e0;
+}
+html, body { overflow-x: clip; }
+body { color: var(--ink); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.icon-btn { width: 40px; height: 40px; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* brand wordmark */
+.brand-wordmark { display: inline-flex; align-items: center; gap: 10px; text-align: left; padding: 2px; border-radius: 12px; }
+.brand-wordmark__text { display: flex; flex-direction: column; line-height: 1.08; }
+.brand-wordmark__text strong { font-size: 19px; font-weight: 750; letter-spacing: -0.01em; position: relative; }
+.brand-wordmark__text--light strong { color: #ffffff; }
+.brand-wordmark__text--dark strong { color: var(--ink); }
+.brand-wordmark__tick { position: absolute; top: -2px; margin-left: 1px; width: 11px; height: 8px; }
+.brand-wordmark__text small { display: flex; align-items: baseline; gap: 8px; }
+.brand-wordmark__vision { font-size: 9px; letter-spacing: 0.42em; color: #7fb2ff; font-family: ui-monospace, Menlo, monospace; }
+.brand-wordmark__cn { font-size: 10.5px; letter-spacing: 0.18em; color: var(--silver-dim); }
+.brand-wordmark__text--light .brand-wordmark__cn { color: #a9c4e8; }
+
+/* brand hero (home): white brand bar + navy panel */
+.brand-hero { position: relative; margin: 0 0 4px; }
+.brand-hero__top {
+  padding: calc(12px + var(--safe-t)) 16px 12px;
+  background: linear-gradient(180deg, #ffffff, #f7fafd);
+  border-bottom: 1px solid var(--line);
+}
+.brand-hero__panel {
+  position: relative; overflow: hidden;
+  margin: 12px 12px 0; padding: 18px;
+  color: #eef4ff;
+  background:
+    radial-gradient(560px 300px at 88% -10%, rgba(64,150,255,0.45), transparent 62%),
+    radial-gradient(420px 320px at -10% 110%, rgba(20,99,224,0.5), transparent 60%),
+    linear-gradient(155deg, var(--navy-1) 0%, #0a2a5a 52%, var(--navy-2) 100%);
+  border-radius: 22px;
+  box-shadow: 0 18px 38px rgba(7, 26, 56, 0.28);
+}
+.brand-hero__panel::after {
+  content: ""; position: absolute; inset: auto -60px -70px auto; width: 240px; height: 240px; border-radius: 50%;
+  border: 1.5px solid rgba(150,200,255,0.22); pointer-events: none;
+}
+.brand-hero__row { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1; }
+.brand-hero__actions { margin-left: auto; display: flex; gap: 8px; }
+.icon-btn.glass-btn--dark {
+  background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22); color: #eaf3ff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
+}
+.icon-btn.glass-btn--dark:active { background: rgba(255,255,255,0.18); }
+.brand-hero__slogan { font-size: 16.5px; font-weight: 650; letter-spacing: 0.01em; color: #ffffff; position: relative; z-index: 1; }
+.brand-hero__sub { margin-top: 3px; font-size: 12.5px; color: #a9c4e8; position: relative; z-index: 1; }
+.brand-search {
+  margin-top: 14px; width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+  padding: 12px 15px; border-radius: 999px; position: relative; z-index: 1;
+  background: rgba(255,255,255,0.97); color: var(--silver-dim); font-size: 13.5px; font-weight: 550;
+  box-shadow: 0 10px 24px rgba(3,10,26,0.3);
+}
+.brand-search svg { color: var(--blue); flex: none; }
+.brand-search:active { transform: scale(0.99); }
+.brand-stats { display: flex; gap: 18px; margin-top: 16px; position: relative; z-index: 1; }
+.brand-stats div { display: flex; flex-direction: column; }
+.brand-stats strong { font-size: 24px; font-weight: 750; line-height: 1.1; color: #ffffff; font-variant-numeric: tabular-nums; }
+.brand-stats small { font-size: 11px; color: #9dbde6; letter-spacing: 0.06em; margin-top: 2px; }
+.brand-hero .hero-entry {
+  margin-top: 14px; background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.22);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); color: #fff;
+}
+.brand-hero .hero-entry small { color: #a9c4e8; }
+.brand-hero .hero-entry svg:last-child { color: #8fb8e8; }
+
+/* device card quick actions (DMSS-style overlay) */
+.camera-card__mediawrap { position: relative; display: block; }
+.camera-card__quick { position: absolute; right: 10px; bottom: 34px; display: flex; gap: 7px; z-index: 2; }
+.quick-act {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255,255,255,0.94); color: var(--blue-deep); border: 1px solid rgba(255,255,255,0.7);
+  box-shadow: 0 6px 14px rgba(7,26,56,0.28);
+}
+.quick-act:active { transform: scale(0.93); }
+
+/* playback event ticks (UniFi-style timeline retrieval) */
+.play-scrub { position: relative; margin-top: 2px; }
+.play-scrub .scrubber { display: block; }
+.play-tick {
+  position: absolute; top: 50%; width: 11px; height: 11px; margin-left: -5px; transform: translateY(-58%);
+  border-radius: 50%; background: var(--amber); border: 2px solid #ffffff;
+  box-shadow: 0 1px 5px rgba(22,41,70,0.35); padding: 0; z-index: 2;
+}
+.play-tick.is-candidate { background: var(--amber); }
+.play-tick.is-observed { background: var(--green); }
+
+/* brand story + welcome brand */
+.brand-story__line { font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
+.brand-story__text { color: var(--silver-dim); font-size: 13.5px; margin-top: 6px; line-height: 1.65; }
+.brand-story__en { margin-top: 8px; font-size: 11px; letter-spacing: 0.08em; color: var(--silver-faint); font-family: ui-monospace, Menlo, monospace; }
+.welcome__brand { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.welcome__brand .brand-wordmark { pointer-events: none; }
+
+@media (max-width: 360px) {
+  .brand-hero__slogan { font-size: 15px; }
+  .brand-stats strong { font-size: 21px; }
+  .brand-stats { gap: 14px; }
+  .hero-stats__numbers strong { font-size: 28px; }
+  .ptz-pad { grid-template-columns: repeat(3, 46px); }
+  .ptz-pad .icon-btn { width: 46px; height: 46px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .twin__stage { min-height: 300px; }
+  .page--trace .composer__note { display: none; }
+}
+
+/* === transparent lockup (knocked-out PNG, sits directly on light surfaces) === */
+.brand-wordmark__img { height: 40px; width: auto; display: block; }
+.brand-mark-img { display: inline-grid; place-items: center; flex: none; }
+.brand-mark-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+@media (max-width: 360px) {
+  .brand-wordmark__img { height: 34px; }
+}

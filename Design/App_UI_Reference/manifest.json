@@ -1,0 +1,50 @@
+﻿[
+    {
+        "key":  "unifi_protect",
+        "name":  "UniFi Protect",
+        "id":  "1392492235",
+        "seller":  "Ubiquiti Inc.",
+        "url":  "https://apps.apple.com/us/app/unifi-protect/id1392492235?uo=4",
+        "count":  7
+    },
+    {
+        "key":  "verkada_command",
+        "name":  "Verkada Command",
+        "id":  "1157022527",
+        "seller":  "Verkada Inc.",
+        "url":  "https://apps.apple.com/us/app/verkada-command/id1157022527?uo=4",
+        "count":  5
+    },
+    {
+        "key":  "hik_connect",
+        "name":  "Hik-Connect - for End user",
+        "id":  "1087803190",
+        "seller":  "Hangzhou Hikvision Digital Technology Co., Ltd.",
+        "url":  "https://apps.apple.com/us/app/hik-connect-for-end-user/id1087803190?uo=4",
+        "count":  8
+    },
+    {
+        "key":  "dmss",
+        "name":  "DMSS",
+        "id":  "1493268178",
+        "seller":  "Hangzhou Dong Bin Information Technology Co., Ltd.",
+        "url":  "https://apps.apple.com/us/app/dmss/id1493268178?uo=4",
+        "count":  7
+    },
+    {
+        "key":  "ring",
+        "name":  "Ring - Always Home",
+        "id":  "926252661",
+        "seller":  "Bot Home Automation, INC",
+        "url":  "https://apps.apple.com/us/app/ring-always-home/id926252661?uo=4",
+        "count":  5
+    },
+    {
+        "key":  "reolink",
+        "name":  "Reolink",
+        "id":  "995927563",
+        "seller":  "Reolink Digital Technology Co., Ltd.",
+        "url":  "https://apps.apple.com/us/app/reolink/id995927563?uo=4",
+        "count":  5
+    }
+]

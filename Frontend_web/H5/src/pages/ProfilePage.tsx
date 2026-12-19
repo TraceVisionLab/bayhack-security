@@ -5,6 +5,7 @@ import {
   getServiceConfig, getUser, listReviews, saveServiceConfig, type ServiceMode,
 } from "../api/client";
 import type { Review } from "../api/types";
+import { BrandMark, BRAND_SLOGAN, BRAND_TAGLINE } from "../components/BrandMark";
 import { BottomNav, EmptyState, ErrorState, IconButton, Sheet, Spinner, Tag } from "../components/ui";
 import { DECISION_LABEL, timeLabel } from "../format";
 import { useLoad } from "../hooks";
@@ -37,11 +38,9 @@ export default function ProfilePage() {
     <div className="page">
       <div className="ambient" aria-hidden />
       <header className="profile-header">
-        <span className="profile-header__avatar" aria-hidden>
-          {(name ?? "B").slice(0, 1)}
-        </span>
+        <BrandMark size={48} />
         <div className="profile-header__text">
-          <h1>BayHack Security</h1>
+          <h1>ParTrace Vision</h1>
           <p>
             {user.error ? "用户信息读取失败" : name ?? "正在读取用户…"}
             {user.data?.role ? ` · ${user.data.role}` : ""}
@@ -72,6 +71,16 @@ export default function ProfilePage() {
             <ChevronRight size={16} aria-hidden />
           </button>
         </div>
+
+        <section className="card brand-story" aria-label="品牌故事">
+          <p className="brand-story__line">{BRAND_TAGLINE}</p>
+          <p className="brand-story__text">
+            ParTrace Vision 从一个校园快递驿站出发：摄像头记录了一切，寻找却要翻几十分钟监控。
+            我们让 AI 理解画面、理解你想找什么——说出一句话，就能找到物品最后出现的位置，
+            甚至还原它经过的路径。从驿站到物流、城市与家庭，寻找将不再局限于一个行业。
+          </p>
+          <p className="brand-story__en">“{BRAND_SLOGAN}” · Anything You Need to Find. Anywhere You Need to Look.</p>
+        </section>
 
         <h2 className="list-title">审核记录</h2>
         <section className="card">

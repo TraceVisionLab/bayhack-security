@@ -8,6 +8,7 @@ import {
   newId, startRun, stopRun,
 } from "../api/client";
 import type { Plan, Query, Run, StationEvent } from "../api/types";
+import { BrandMark } from "../components/BrandMark";
 import { EvidenceFrame } from "../components/EvidenceFrame";
 import { EmptyState, IconButton, Sheet, Spinner, Tag } from "../components/ui";
 import { SOURCE_LABEL, errorMessage, eventTypeLabel, offsetLabel, rangeLabel, timeLabel } from "../format";
@@ -127,7 +128,7 @@ export default function AssistantPage() {
         <IconButton label="返回首页" className="glass-btn" onClick={() => navigate("/")}>
           <ChevronLeft size={22} />
         </IconButton>
-        <h1>P.T.Vision <small>AI 追溯</small></h1>
+        <h1>ParTrace Vision <small>AI 追溯</small></h1>
         <IconButton label="历史会话" className="glass-btn" onClick={() => setOverlay("history")}>
           <Clock3 size={19} />
         </IconButton>
@@ -136,9 +137,9 @@ export default function AssistantPage() {
       <main className="trace__body">
         {turns.length === 0 ? (
           <section className="welcome">
-            <span className="welcome__orb" aria-hidden><Sparkles size={26} /></span>
-            <h2>Hi,BayHack 追溯助手</h2>
-            <p>选择录像与区域,查询人物活动与关键帧证据,生成可核查结论。</p>
+            <span className="welcome__brand" aria-hidden><BrandMark size={76} /></span>
+            <h2>Hi，我是 ParTrace 追溯助手</h2>
+            <p>让每一次寻找，都不再大海捞针。说一句话，找回那件快递——选择录像与区域，AI 帮你检索人物活动与关键帧证据。</p>
             {station.error ? (
               <p className="inline-error" role="alert">{errorMessage(station.error)}</p>
             ) : !data ? (
