@@ -100,8 +100,8 @@ export default function EventDetailPage() {
               {event.summary && <p className="detail-head__summary">{event.summary}</p>}
               <div className="tag-row">
                 <Tag tone={event.observation_status === "candidate" ? "amber" : "green"}>{OBSERVATION_LABEL[event.observation_status]}</Tag>
-                <Tag tone={event.detection_source === "mock" ? "amber" : "neutral"}>{DETECTION_LABEL[event.detection_source]}</Tag>
-                <Tag tone={recording.source_mode === "mock" ? "amber" : "blue"}>{SOURCE_LABEL[recording.source_mode]}</Tag>
+                {DETECTION_LABEL[event.detection_source] && <Tag tone="neutral">{DETECTION_LABEL[event.detection_source]}</Tag>}
+                {SOURCE_LABEL[recording.source_mode] && <Tag tone="blue">{SOURCE_LABEL[recording.source_mode]}</Tag>}
                 {event.shelf_level != null && <Tag tone="silver">货架第 {event.shelf_level} 层</Tag>}
                 {event.person_id && <Tag tone="blue">{event.person_id} · {event.track_key ?? ""}</Tag>}
               </div>

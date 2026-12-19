@@ -8,8 +8,8 @@ import { listAlarms } from "../api/client";
 import type { Camera } from "../api/types";
 import { EvidenceFrame } from "../components/EvidenceFrame";
 import { LivePreview } from "../components/LivePreview";
-import { BrandWordmark, BRAND_SLOGAN, BRAND_TAGLINE } from "../components/BrandMark";
-import { BottomNav, EmptyState, ErrorState, IconButton, Sheet, Spinner, StatusPill, Tag } from "../components/ui";
+import { BrandWordmark } from "../components/BrandMark";
+import { BottomNav, EmptyState, ErrorState, IconButton, Reveal, Sheet, Spinner, StatusPill, Tag } from "../components/ui";
 import { ONLINE_LABEL, timeLabel } from "../format";
 import { useLoad, useLocalPreference, useNow, useTilt } from "../hooks";
 import { groupName, useStation } from "../station";
@@ -24,6 +24,7 @@ export default function HomePage() {
   const [mutes, setMutes] = useLocalPreference<Record<string, number>>("bayhack.mutes", {});
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "online" | "offline">("all");
+  const [keyword, setKeyword] = useState("");
   const now = useNow(1000);
   const mutedUntil = mutes[site] ?? 0;
   const muted = mutedUntil > now;
@@ -33,15 +34,17 @@ export default function HomePage() {
   const data = station.data;
   const groups = useMemo(() => {
     if (!data) return [];
+    const query = keyword.trim().toLocaleLowerCase();
     const visible = site === "全部站点" ? data.groups : data.groups.filter((g) => g.name === site);
     return visible
       .map((group) => ({
         group,
         cameras: data.cameras.filter((c) => c.group_id === group.group_id &&
-          (statusFilter === "all" || c.online === statusFilter)),
+          (statusFilter === "all" || c.online === statusFilter) &&
+          (!query || [c.name, c.camera_id, c.model, c.ip].some((value) => value.toLocaleLowerCase().includes(query)))),
       }))
       .filter((entry) => entry.cameras.length > 0);
-  }, [data, site, statusFilter]);
+  }, [data, site, statusFilter, keyword]);
 
   const onlineCount = data?.cameras.filter((c) => c.online === "online").length ?? 0;
   const totalCount = data?.cameras.length ?? 0;
@@ -56,42 +59,30 @@ export default function HomePage() {
   return (
     <div className="page">
       <div className="ambient" aria-hidden />
-      <section className="brand-hero" aria-label="品牌与站点态势">
-        <div className="brand-hero__top">
-          <div className="brand-hero__row">
-            <BrandWordmark tone="dark" onClick={() => setOverlay("sites")} ariaLabel={`切换站点，当前${site}`} />
-            <div className="brand-hero__actions">
-              <IconButton label={muted ? "恢复通知" : "静音通知"} className="glass-btn"
-                onClick={() => (muted ? setMute(site, 0) : setOverlay("mute"))}>
-                {muted ? <BellOff size={20} className="text-amber" /> : <Bell size={20} />}
-                {unread > 0 && !muted && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
-              </IconButton>
-              <IconButton label="消息中心" className="glass-btn" onClick={() => navigate("/messages")}>
-                <MessageSquareText size={20} />
-                {unread > 0 && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
-              </IconButton>
-            </div>
+      <section className="home-top" aria-label="首页工具区">
+        <div className="home-top__bar">
+          <BrandWordmark tone="dark" />
+          <div className="home-top__actions">
+            <IconButton label={muted ? "恢复通知" : "静音通知"} className="glass-btn"
+              onClick={() => (muted ? setMute(site, 0) : setOverlay("mute"))}>
+              {muted ? <BellOff size={19} className="text-amber" /> : <Bell size={19} />}
+              {unread > 0 && !muted && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
+            </IconButton>
+            <IconButton label="消息中心" className="glass-btn" onClick={() => navigate("/messages")}>
+              <MessageSquareText size={19} />
+              {unread > 0 && <span className="badge-dot" aria-label={`${unread} 条未读`} />}
+            </IconButton>
           </div>
         </div>
-        <div className="brand-hero__panel">
-        <p className="brand-hero__slogan">{BRAND_SLOGAN}</p>
-        <p className="brand-hero__sub">{BRAND_TAGLINE} · 当前站点 {site}</p>
-        <button type="button" className="brand-search" onClick={() => navigate("/trace")} aria-label="AI 追溯搜索">
-          <Search size={17} aria-hidden />
-          <span>问 AI：哪件快递、哪个人经过了这里…</span>
-        </button>
-        <div className="brand-stats tabular" aria-label="站点态势">
-          <div><strong>{onlineCount}</strong><small>在线</small></div>
-          <div><strong>{totalCount - onlineCount}</strong><small>离线</small></div>
-          <div><strong>{unread}</strong><small>未读报警</small></div>
-          <div><strong>{totalCount}</strong><small>镜头总数</small></div>
-        </div>
-        <button type="button" className="hero-entry" onClick={() => setOverlay("preview")}>
-          <span className="hero-entry__icon"><Play size={16} fill="currentColor" /></span>
-          <span><strong>多画面预览</strong><small>{totalCount} 路镜头</small></span>
-          <ChevronRight size={16} aria-hidden />
-        </button>
-        </div>
+        <label className="home-search" aria-label="搜索设备">
+          <Search size={19} aria-hidden />
+          <input
+            type="search"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            placeholder="搜索设备名称或序列号"
+          />
+        </label>
       </section>
 
       {muted && (
@@ -101,21 +92,20 @@ export default function HomePage() {
       )}
 
       <main className="page__content">
-        <div className="entry-row">
-          <button type="button" className="entry-card entry-card--ai" onClick={() => navigate("/trace")}>
-            <ScanSearch size={20} aria-hidden />
-            <span><strong>AI 追溯</strong><small>选择录像,查询人物与证据</small></span>
-            <ChevronRight size={16} aria-hidden />
-          </button>
-          <TwinEntry />
-        </div>
-
         <div className="section-title">
-          <h2>全部设备</h2>
-          <IconButton label="设备列表菜单" className="glass-btn" onClick={() => setOverlay("menu")}><Menu size={20} /></IconButton>
+          <div className="section-title__main">
+            <h2>全部设备</h2>
+            <button type="button" className="section-title__site" onClick={() => setOverlay("sites")}>
+              {site}<ChevronDown size={15} aria-hidden />
+            </button>
+          </div>
+          <div className="section-title__tools">
+            <span className="section-title__count">{onlineCount}/{totalCount} 在线</span>
+            <IconButton label="设备列表菜单" className="glass-btn" onClick={() => setOverlay("menu")}><Menu size={20} /></IconButton>
+          </div>
         </div>
         <div className="chip-row" role="tablist" aria-label="设备状态">
-          {([["all", "全部设备"], ["online", "在线"], ["offline", "离线"]] as const).map(([key, label]) => (
+          {([["all", "全部"], ["online", "在线"], ["offline", "离线"]] as const).map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={statusFilter === key}
               className={"chip" + (statusFilter === key ? " is-active" : "")}
               onClick={() => setStatusFilter(key)}>
@@ -124,27 +114,47 @@ export default function HomePage() {
           ))}
         </div>
 
+        <div className="device-actions" aria-label="设备快捷入口">
+          <button type="button" className="device-action" onClick={() => setOverlay("preview")}>
+            <span className="device-action__icon"><Play size={15} fill="currentColor" /></span>
+            <span><strong>多画面</strong><small>{totalCount} 路镜头</small></span>
+            <ChevronRight size={15} aria-hidden />
+          </button>
+          <button type="button" className="device-action" onClick={() => navigate("/trace")}>
+            <ScanSearch size={18} aria-hidden />
+            <span><strong>AI 追溯</strong><small>查询人物与证据</small></span>
+            <ChevronRight size={15} aria-hidden />
+          </button>
+          <button type="button" className="device-action" onClick={() => navigate("/twin")}>
+            <Box size={18} aria-hidden />
+            <span><strong>数字孪生</strong><small>查看现场模型</small></span>
+            <ChevronRight size={15} aria-hidden />
+          </button>
+        </div>
+
         {station.error ? (
           <div className="card"><ErrorState error={station.error} title="暂时无法获取设备数据" onRetry={station.reload} /></div>
         ) : !data ? (
           <div className="card"><Spinner label="正在连接设备网关…" /></div>
         ) : groups.length === 0 ? (
-          <div className="card"><EmptyState title="暂无设备" detail="该站点下还没有接入摄像头。" /></div>
+          <div className="card"><EmptyState title="没有匹配的设备" detail={keyword ? `未找到“${keyword}”相关设备。` : "该站点下还没有接入摄像头。"} /></div>
         ) : (
           groups.map(({ group, cameras }) => (
-            <section key={group.group_id} className="device-group" aria-label={group.name}>
-              <div className="device-group__head">
-                <h3>{group.name}</h3>
-                <Tag tone="amber">{cameras.length} 台</Tag>
-              </div>
-              {cameras.map((camera) => <CameraCard key={camera.camera_id} camera={camera} />)}
-            </section>
+            <Reveal key={group.group_id} className="reveal--group">
+              <section className="device-group" aria-label={group.name}>
+                <div className="device-group__head">
+                  <h3>{group.name}</h3>
+                  <Tag tone="amber">{cameras.length} 台</Tag>
+                </div>
+                {cameras.map((camera, index) => (
+                  <Reveal key={camera.camera_id} className="reveal--card" delay={Math.min(index * 55, 165)}>
+                    <CameraCard camera={camera} />
+                  </Reveal>
+                ))}
+              </section>
+            </Reveal>
           ))
         )}
-        <p className="page-footnote">
-          {mode === "mock" ? "当前为演示数据(mock 模式),接入后端后自动切换为真实设备流。" : "已连接后端服务 · /api/v1"}
-          {" · "}共 {totalCount} 台设备
-        </p>
       </main>
       <BottomNav />
 
@@ -175,6 +185,9 @@ export default function HomePage() {
       {overlay === "menu" && (
         <Sheet title="设备列表" onClose={close}>
           <div className="option-list">
+            <button type="button" className="option" onClick={() => setOverlay("sites")}>
+              切换站点<Tag tone="silver">{site}</Tag>
+            </button>
             <button type="button" className="option" onClick={() => { station.reload(); close(); }}>
               <RefreshCw size={16} aria-hidden /> 刷新设备状态
             </button>
@@ -209,21 +222,6 @@ export default function HomePage() {
         </Sheet>
       )}
     </div>
-  );
-}
-
-function TwinEntry() {
-  const navigate = useNavigate();
-  const tilt = useTilt<HTMLButtonElement>(9);
-  return (
-    <button type="button" className="entry-card entry-card--twin tilt" {...tilt}
-      onClick={() => navigate("/twin")} aria-label="打开驿站数字孪生 3D">
-      <span className="entry-card__cube" aria-hidden>
-        <Box size={20} />
-      </span>
-      <span><strong>数字孪生</strong><small>3D 还原现场 · 摄像头视锥</small></span>
-      <span className="tilt__shine" aria-hidden />
-    </button>
   );
 }
 

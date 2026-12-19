@@ -47,6 +47,25 @@ export default function EventsPage() {
     .sort((a, b) => a.start_offset_ms - b.start_offset_ms || a.event_id.localeCompare(b.event_id));
   const types = [...new Set(allEvents.map((e) => e.event_type))];
 
+  // 每个筛选项后面的数量都按另一个筛选条件算过，点了不会对不上列表
+  const inZone = (e: { zone_id: string }) => zoneFilter === "all" || e.zone_id === zoneFilter;
+  const inType = (e: { event_type: string }) => typeFilter === "all" || e.event_type === typeFilter;
+  const zoneCounts = new Map((timeline.data ?? []).map(({ zone, result }) =>
+    [zone.zone_id, result.events.filter(inType).length]));
+  const typeCounts = new Map(types.map((type) =>
+    [type, allEvents.filter((e) => e.event_type === type && inZone(e)).length]));
+  const allZonesCount = allEvents.filter(inType).length;
+  const allTypesCount = allEvents.filter(inZone).length;
+  const filtered = zoneFilter !== "all" || typeFilter !== "all";
+  const zoneStatus = zoneFilter === "all" ? null
+    : (timeline.data ?? []).find(({ zone }) => zone.zone_id === zoneFilter)?.result.query_status;
+  const resetFilters = () => {
+    const next = new URLSearchParams(params);
+    next.delete("zone");
+    next.delete("type");
+    setParams(next, { replace: true });
+  };
+
   return (
     <div className="page">
       <div className="ambient" aria-hidden />
@@ -73,13 +92,14 @@ export default function EventsPage() {
                 <select value={recording.recording_id} onChange={(e) => select("recording", e.target.value)}>
                   {recordings.map((item) => (
                     <option key={item.recording_id} value={item.recording_id}>
-                      {cameraName(data, item.camera_id)} · {timeLabel(item.created_at)} · {SOURCE_LABEL[item.source_mode]}
+                      {cameraName(data, item.camera_id)} · {timeLabel(item.created_at)}
+                      {SOURCE_LABEL[item.source_mode] ? ` · ${SOURCE_LABEL[item.source_mode]}` : ""}
                     </option>
                   ))}
                 </select>
               </label>
               <div className="tag-row">
-                <Tag tone={recording.source_mode === "mock" ? "amber" : "blue"}>{SOURCE_LABEL[recording.source_mode]}</Tag>
+                {SOURCE_LABEL[recording.source_mode] && <Tag tone="blue">{SOURCE_LABEL[recording.source_mode]}</Tag>}
                 <Tag>时长 {rangeLabel(0, recording.duration_ms)}</Tag>
                 <Tag tone={recording.started_at ? "neutral" : "gray"}>
                   {recording.started_at ? `起点 ${timeLabel(recording.started_at)}` : "真实时钟未校准"}
@@ -87,27 +107,49 @@ export default function EventsPage() {
               </div>
             </section>
 
-            {zones.length > 1 && (
-              <div className="chip-row" role="tablist" aria-label="区域">
-                {["all", ...zones.map((z) => z.zone_id)].map((zoneId) => (
-                  <button key={zoneId} type="button" role="tab" aria-selected={zoneFilter === zoneId}
-                    className={"chip" + (zoneFilter === zoneId ? " is-active" : "")}
-                    onClick={() => select("zone", zoneId === "all" ? null : zoneId)}>
-                    {zoneId === "all" ? "全部区域" : (zones.find((z) => z.zone_id === zoneId)?.name ?? zoneId)}
-                  </button>
-                ))}
-              </div>
-            )}
-            {types.length > 0 && (
-              <div className="chip-row" role="tablist" aria-label="事件类型">
-                {["all", ...types].map((type) => (
-                  <button key={type} type="button" role="tab" aria-selected={typeFilter === type}
-                    className={"chip" + (typeFilter === type ? " is-active" : "")}
-                    onClick={() => select("type", type === "all" ? null : type)}>
-                    {type === "all" ? "全部" : eventTypeLabel(type)}
-                  </button>
-                ))}
-              </div>
+            {(zones.length > 1 || types.length > 0) && (
+              <section className="card filter-card" aria-label="筛选">
+                {zones.length > 1 && (
+                  <div className="filter-row">
+                    <span className="filter-row__label">区域</span>
+                    <div className="chip-row" role="tablist" aria-label="区域">
+                      {["all", ...zones.map((z) => z.zone_id)].map((zoneId) => (
+                        <button key={zoneId} type="button" role="tab" aria-selected={zoneFilter === zoneId}
+                          className={"chip" + (zoneFilter === zoneId ? " is-active" : "") + (timeline.data && (zoneId === "all" ? allZonesCount : zoneCounts.get(zoneId) ?? 0) === 0 ? " is-empty" : "")}
+                          onClick={() => select("zone", zoneId === "all" ? null : zoneId)}>
+                          {zoneId === "all" ? "全部区域" : (zones.find((z) => z.zone_id === zoneId)?.name ?? zoneId)}
+                          {timeline.data && <span className="chip__count">{zoneId === "all" ? allZonesCount : zoneCounts.get(zoneId) ?? 0}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {types.length > 0 && (
+                  <div className="filter-row">
+                    <span className="filter-row__label">类型</span>
+                    <div className="chip-row" role="tablist" aria-label="事件类型">
+                      {["all", ...types].map((type) => (
+                        <button key={type} type="button" role="tab" aria-selected={typeFilter === type}
+                          className={"chip" + (typeFilter === type ? " is-active" : "") + (timeline.data && (type === "all" ? allTypesCount : typeCounts.get(type) ?? 0) === 0 ? " is-empty" : "")}
+                          onClick={() => select("type", type === "all" ? null : type)}>
+                          {type === "all" ? "全部" : eventTypeLabel(type)}
+                          {timeline.data && <span className="chip__count">{type === "all" ? allTypesCount : typeCounts.get(type) ?? 0}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="filter-foot">
+                  <span>
+                    {events.length} 条事件
+                    {zoneStatus === "no_detections" ? " · 该区域覆盖内零事件" : ""}
+                    {zoneStatus === "outside_recording" ? " · 该区域超出录像范围" : ""}
+                  </span>
+                  {filtered && (
+                    <button type="button" className="filter-reset" onClick={resetFilters}>重置筛选</button>
+                  )}
+                </div>
+              </section>
             )}
 
             {zones.length === 0 ? (
@@ -118,17 +160,6 @@ export default function EventsPage() {
               <div className="card"><Spinner label="正在读取事件时间线…" /></div>
             ) : (
               <>
-                <div className="zone-coverage">
-                  {timeline.data.map(({ zone, result }) => (
-                    <div key={zone.zone_id} className="zone-coverage__item">
-                      <span>{zone.name ?? zone.zone_id}</span>
-                      <Tag tone={result.query_status === "matched" ? "blue" : "gray"}>
-                        {result.query_status === "matched" ? `${result.events.length} 条事件`
-                          : result.query_status === "no_detections" ? "覆盖内零事件" : "超出录像范围"}
-                      </Tag>
-                    </div>
-                  ))}
-                </div>
                 {events.length === 0 ? (
                   <div className="card"><EmptyState title="没有符合条件的事件" detail="所选录像与区域在覆盖范围内没有检测到事件。" /></div>
                 ) : (
@@ -151,7 +182,7 @@ export default function EventsPage() {
                             {event.summary && <span className="timeline__summary">{event.summary}</span>}
                             <span className="tag-row">
                               <Tag tone={event.observation_status === "candidate" ? "amber" : "green"}>{OBSERVATION_LABEL[event.observation_status]}</Tag>
-                              <Tag tone={event.detection_source === "mock" ? "amber" : "neutral"}>{DETECTION_LABEL[event.detection_source]}</Tag>
+                              {DETECTION_LABEL[event.detection_source] && <Tag tone="neutral">{DETECTION_LABEL[event.detection_source]}</Tag>}
                             </span>
                           </span>
                           <ChevronRight size={17} className="timeline__chevron" aria-hidden />

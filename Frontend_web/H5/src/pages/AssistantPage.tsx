@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
-  ChevronLeft, Clock3, CornerDownLeft, Film, LayoutGrid, LoaderCircle, MapPin, Sparkles, Square,
+  Check, ChevronLeft, Clock3, CornerDownLeft, Film, LayoutGrid, LoaderCircle, MapPin, Sparkles, Square,
 } from "lucide-react";
 import {
   createConversation, createMessage, createPlan, getEvent, listConversations,
@@ -35,7 +35,7 @@ interface Turn {
 
 export default function AssistantPage() {
   const navigate = useNavigate();
-  const { station, mode } = useStation();
+  const { station } = useStation();
   const [conversationId, setConversationId] = useState(() => newId("conv"));
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
@@ -128,7 +128,7 @@ export default function AssistantPage() {
         <IconButton label="返回首页" className="glass-btn" onClick={() => navigate("/")}>
           <ChevronLeft size={22} />
         </IconButton>
-        <h1>ParTrace Vision <small>AI 追溯</small></h1>
+        <h1>TraceScope Vision <small>AI 追溯</small></h1>
         <IconButton label="历史会话" className="glass-btn" onClick={() => setOverlay("history")}>
           <Clock3 size={19} />
         </IconButton>
@@ -138,7 +138,7 @@ export default function AssistantPage() {
         {turns.length === 0 ? (
           <section className="welcome">
             <span className="welcome__brand" aria-hidden><BrandMark size={76} /></span>
-            <h2>Hi，我是 ParTrace 追溯助手</h2>
+            <h2>Hi，我是 TraceScope 追溯助手</h2>
             <p>让每一次寻找，都不再大海捞针。说一句话，找回那件快递——选择录像与区域，AI 帮你检索人物活动与关键帧证据。</p>
             {station.error ? (
               <p className="inline-error" role="alert">{errorMessage(station.error)}</p>
@@ -180,7 +180,6 @@ export default function AssistantPage() {
             <button type="button" className="chip" onClick={() => setOverlay("prompts")}>
               <LayoutGrid size={13} aria-hidden />示例问题
             </button>
-            {mode === "mock" && <Tag tone="amber">mock 数据</Tag>}
           </div>
         )}
         <form className="composer__input" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -208,7 +207,7 @@ export default function AssistantPage() {
                 onClick={() => { setRecordingId(item.recording_id); setZoneId(null); setOverlay(null); }}>
                 <span>{cameraName(data, item.camera_id)} · {offsetLabel(item.duration_ms)}</span>
                 <span className="tag-row">
-                  <Tag tone={item.source_mode === "mock" ? "amber" : "blue"}>{SOURCE_LABEL[item.source_mode]}</Tag>
+                  {SOURCE_LABEL[item.source_mode] && <Tag tone="blue">{SOURCE_LABEL[item.source_mode]}</Tag>}
                   <span className="muted">入库 {timeLabel(item.created_at)}</span>
                 </span>
               </button>
@@ -280,7 +279,7 @@ function TurnView(props: {
           <ol className="run-steps">
             {TOOL_STEPS.map((label, i) => (
               <li key={label} className={i < turn.activeStep ? "is-done" : i === turn.activeStep ? "is-active" : ""}>
-                {i < turn.activeStep ? "✓" : i === turn.activeStep ? <LoaderCircle className="spin" size={13} /> : <span className="run-steps__dot" />}
+                {i < turn.activeStep ? <Check size={13} aria-hidden /> : i === turn.activeStep ? <LoaderCircle className="spin" size={13} /> : <span className="run-steps__dot" />}
                 {label}
               </li>
             ))}

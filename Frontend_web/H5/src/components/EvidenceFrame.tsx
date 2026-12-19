@@ -32,6 +32,7 @@ export function EvidenceFrame(props: { evidence: Evidence; className?: string })
 
   const px = scene.personX * 100;
   const py = 34;
+  const label = evidence.label && evidence.label.length > 18 ? `${evidence.label.slice(0, 18)}…` : evidence.label;
   return (
     <svg className={"evidence-frame" + (className ? ` ${className}` : "")} viewBox="0 0 100 62"
       role="img" aria-label={`关键帧 ${offsetLabel(evidence.offset_ms)}`}
@@ -72,15 +73,15 @@ export function EvidenceFrame(props: { evidence: Evidence; className?: string })
         <rect x={px - 6} y={py - 8.5} width="13" height="25" strokeOpacity="0.9" />
         <path d={`M${px - 6} ${py - 4}v-4.5h4.5M${px + 7 - 4.5} ${py - 8.5}H${px + 7}v4.5M${px + 7} ${py + 12}v4.5h-4.5M${px - 6 + 4.5} ${py + 16.5}H${px - 6}v-4.5`} />
       </g>
-      <text x={px - 6} y={py - 10.2} fill="#9fd4ff" fontSize="3" fontFamily="ui-monospace, monospace">
+      <text x={px - 6} y={py - 10.2} fill="#9fd4ff" fontSize="3.6" fontFamily="ui-monospace, monospace">
         {scene.personId} · 人物未确定
       </text>
-      <text x="2.5" y="5.5" fill="rgba(210,228,250,0.75)" fontSize="3.2" fontFamily="ui-monospace, monospace">
+      <text x="2.5" y="6" fill="rgba(210,228,250,0.75)" fontSize="4" fontFamily="ui-monospace, monospace">
         {offsetLabel(evidence.offset_ms)}
       </text>
-      {evidence.label && (
-        <text x="2.5" y="59" fill="rgba(170,205,245,0.65)" fontSize="3" fontFamily="ui-monospace, monospace">
-          {evidence.label}
+      {label && (
+        <text x="2.5" y="58.6" fill="rgba(170,205,245,0.65)" fontSize="3.4" fontFamily="ui-monospace, monospace">
+          {label}
         </text>
       )}
       <rect width="100" height="62" fill="none" stroke="rgba(120,170,240,0.12)" />
