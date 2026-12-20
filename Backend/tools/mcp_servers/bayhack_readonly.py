@@ -22,7 +22,14 @@ import psycopg  # noqa: E402
 
 from app.agent import tools as agent_tools  # noqa: E402
 from app.core.config import Settings  # noqa: E402
-from app.domain.validation import MAX_SHELF_ID, format_timestamp, parse_timestamp, validate_shelf_id  # noqa: E402
+from app.core.errors import ApiError  # noqa: E402
+from app.domain.validation import (  # noqa: E402
+    MAX_SHELF_ID,
+    format_timestamp,
+    parse_timestamp,
+    validate_id_text,
+    validate_shelf_id,
+)
 
 SERVER_NAME = "bayhack-readonly"
 SERVER_VERSION = "0.1.0"
@@ -79,6 +86,23 @@ TOOLS = [
             "type": "object",
             "properties": {"human_id": {"type": "string"}},
             "required": ["human_id"],
+        },
+    },
+    {
+        "name": "bayhack_parcel_lost_search",
+        "description": (
+            "Lost-parcel trace by exact parcel number: the latest inbound "
+            "anchor (shelf, level, inbound time), the window up to now "
+            "(truncated by the next outbound), every identified person who "
+            "interacted with that shelf level inside the window with their "
+            "event times, and the merged unidentified events. Not restricted "
+            "by the caller scope. Returns {error, message} when the parcel "
+            "is not registered or was never inbound."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"parcel_no": {"type": "string", "minLength": 1, "maxLength": 100}},
+            "required": ["parcel_no"],
         },
     },
 ]
@@ -143,7 +167,7 @@ def _intersect(requested: dict, forced: dict) -> dict | None:
     return merged
 
 
-def _trace(event_id: int, action_detail_id: int | None) -> None:
+def _trace_write(item: dict) -> None:
     path = os.environ.get("AGENT_TOOL_TRACE", "")
     if not path:
         return
@@ -151,15 +175,17 @@ def _trace(event_id: int, action_detail_id: int | None) -> None:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("a", encoding="utf-8") as fh:
-            fh.write(
-                json.dumps(
-                    {"event_id": event_id, "action_detail_id": action_detail_id},
-                    separators=(",", ":"),
-                )
-                + "\n"
-            )
+            fh.write(json.dumps(item, separators=(",", ":"), ensure_ascii=False) + "\n")
     except OSError:
         pass
+
+
+def _trace(event_id: int, action_detail_id: int | None) -> None:
+    _trace_write({"event_id": event_id, "action_detail_id": action_detail_id})
+
+
+def _trace_parcel(parcel_no: str) -> None:
+    _trace_write({"parcel_no": parcel_no})
 
 
 def _within_scope(event: dict, forced: dict) -> bool:
@@ -221,6 +247,25 @@ def _call_tool(name: str, args: dict) -> dict:
         if not isinstance(human_id, str) or not human_id:
             return _result("human_id must be a non-empty string", is_error=True)
         return _result(agent_tools.get_person(conn, human_id))
+    if name == "bayhack_parcel_lost_search":
+        parcel_no = args.get("parcel_no")
+        if not isinstance(parcel_no, str) or not parcel_no:
+            return _result("parcel_no must be a non-empty string", is_error=True)
+        try:
+            validate_id_text(parcel_no, "parcel_no")
+        except ApiError:
+            return _result("parcel_no must be 1-100 characters without control characters", is_error=True)
+        summary = agent_tools.parcel_lost_search(conn, parcel_no)
+        if "error" not in summary:
+            # Not intersected with the forced scope: the anchor and window come
+            # from the parcel records. Returned rows stay citable like any tool.
+            _trace_parcel(parcel_no)
+            for person in summary["persons"]:
+                for event in person["events"]:
+                    _trace(event["event_id"], None)
+            for event in summary["unknown_events"]:
+                _trace(event["event_id"], None)
+        return _result(summary)
     return _result(f"unknown tool: {name}", is_error=True)
 
 

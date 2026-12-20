@@ -1,5 +1,5 @@
 import { requireAgentId } from "./agentClient";
-import type { AgentCitation, AgentScope, AgentStreamDone, AgentStreamEvent } from "./agentTypes";
+import type { AgentCitation, AgentScope, AgentStreamDone, AgentStreamEvent, AgentTrace, AgentTraceEvent, AgentTracePerson } from "./agentTypes";
 import { requestResponse } from "./client";
 import { ApiError } from "./errors";
 
@@ -27,6 +27,47 @@ function isCitation(value: unknown): value is AgentCitation {
     && (value.frame_index === null || isId(value.frame_index));
 }
 
+const isAction = (value: unknown) => value === "in" || value === "out" || value === "interaction";
+const isNullableUrl = (value: unknown) => value === null || (typeof value === "string" && value.startsWith("/api/v1/"));
+const isNullableOffset = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+
+function isTraceEvent(value: unknown): value is AgentTraceEvent {
+  return isObject(value)
+    && isId(value.event_id) && isAction(value.action) && isNullableText(value.started_at)
+    && isId(value.recording_id) && isNullableText(value.camera_id)
+    && (value.shelf_id === null || (isId(value.shelf_id) && value.shelf_id <= 2147483647))
+    && (value.levels === null || value.levels === -1 || (isId(value.levels) && value.levels <= 20))
+    && isNullableUrl(value.media_url) && isNullableOffset(value.offset_seconds) && isNullableUrl(value.thumbnail_url);
+}
+
+function isTracePerson(value: unknown): value is AgentTracePerson {
+  return isObject(value)
+    && (value.human_id === null || (typeof value.human_id === "string" && value.human_id.length > 0))
+    && typeof value.event_count === "number" && Number.isSafeInteger(value.event_count) && value.event_count > 0
+    && isNullableText(value.first_interacted_at) && isNullableText(value.last_interacted_at)
+    && isNullableUrl(value.icon_url)
+    && (value.icon_source === "frame" || value.icon_source === "cover" || value.icon_source === "none")
+    && Array.isArray(value.timeline) && value.timeline.length > 0 && value.timeline.every(isTraceEvent)
+    && value.timeline.length === value.event_count;
+}
+
+function isTrace(value: unknown): value is AgentTrace {
+  return isObject(value)
+    && value.type === "parcel_lost_trace"
+    && typeof value.parcel_no === "string" && value.parcel_no.length > 0
+    && ["candidates_found", "only_unknown_events", "no_candidates_in_coverage", "location_incomplete"].includes(value.conclusion as string)
+    && isObject(value.anchor)
+    && (value.anchor.shelf_id === null || (isId(value.anchor.shelf_id) && value.anchor.shelf_id <= 2147483647))
+    && (value.anchor.levels === null || (isId(value.anchor.levels) && value.anchor.levels <= 20))
+    && isNullableText(value.anchor.pickup_code) && isNullableText(value.anchor.inbound_at)
+    && isObject(value.window)
+    && isNullableText(value.window.window_start) && isNullableText(value.window.window_end)
+    && typeof value.window.window_source === "string" && isNullableText(value.window.anchor_outbound_at)
+    && Array.isArray(value.persons) && value.persons.every(isTracePerson)
+    && (value.unknown === null || isTracePerson(value.unknown))
+    && typeof value.note === "string";
+}
+
 function parseEvent(name: string, json: string): AgentStreamEvent | null {
   let payload: unknown;
   try { payload = JSON.parse(json); } catch { return null; }
@@ -37,13 +78,16 @@ function parseEvent(name: string, json: string): AgentStreamEvent | null {
       return typeof payload.text === "string" ? { type: "delta", text: payload.text } : null;
     case "citation":
       return isCitation(payload.citation) ? { type: "citation", citation: payload.citation } : null;
+    case "trace":
+      return isTrace(payload.trace) ? { type: "trace", trace: payload.trace } : null;
     case "done":
       if (typeof payload.finish_reason !== "string" || !payload.finish_reason
         || typeof payload.citation_count !== "number" || !Number.isSafeInteger(payload.citation_count) || payload.citation_count < 0
+        || typeof payload.attachment_count !== "number" || !Number.isSafeInteger(payload.attachment_count) || payload.attachment_count < 0
         || !isId(payload.session_id) || !isId(payload.message_id)) return null;
       return {
         type: "done", finish_reason: payload.finish_reason, citation_count: payload.citation_count,
-        session_id: payload.session_id, message_id: payload.message_id,
+        attachment_count: payload.attachment_count, session_id: payload.session_id, message_id: payload.message_id,
       };
     case "error":
       if (typeof payload.code !== "string" || typeof payload.message !== "string" || typeof payload.request_id !== "string") return null;

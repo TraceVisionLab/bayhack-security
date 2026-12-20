@@ -5,10 +5,11 @@ import { createAgentSession, readAgentHistory } from "../api/agentClient";
 import { getServiceConfig } from "../api/client";
 import { ApiError } from "../api/errors";
 import { streamAgentChat } from "../api/agentStream";
-import type { AgentCitation, AgentScope } from "../api/agentTypes";
+import type { AgentCitation, AgentScope, AgentTrace } from "../api/agentTypes";
 import { BrandMark } from "../components/BrandMark";
 import { AgentEvidence } from "../components/AgentEvidence";
 import { HistorySheet, ScopePicker } from "../components/AgentSheets";
+import { LostTraceStrip } from "../components/LostTrace";
 import { ErrorState, IconButton, Sheet, Spinner } from "../components/ui";
 import { errorMessage } from "../format";
 
@@ -16,6 +17,7 @@ const prompts = [
   "最近有哪些人物活动？",
   "有哪些货架交互事件？",
   "能给我看看相关关键帧吗？",
+  "快递单号 SF000123 丢了，帮我找找接触过它的人",
 ];
 
 interface Question {
@@ -27,6 +29,7 @@ interface ChatEntry {
   role: "assistant" | "user";
   content: string;
   citations: AgentCitation[];
+  attachments: AgentTrace[];
   status?: "running" | "done" | "stopped" | "failed";
   citationCount?: number;
   error?: unknown;
@@ -80,7 +83,10 @@ function Conversation({ initialId, onSelect }: { initialId: number | null; onSel
       readAgentHistory(initialId, controller.signal).then(messages => {
         if (controller.signal.aborted) return;
         setEntries(messages.map(message => ({
-          ...message, citationCount: message.role === "assistant" ? message.citations.length : undefined,
+          ...message,
+          citations: message.citations ?? [],
+          attachments: message.attachments ?? [],
+          citationCount: message.role === "assistant" ? message.citations.length : undefined,
         })));
         setLoading(false);
       }, error => {
@@ -115,8 +121,8 @@ function Conversation({ initialId, onSelect }: { initialId: number | null; onSel
     const request = new AbortController();
     active.current = request;
     follow.current = true;
-    const answer: ChatEntry = { role: "assistant", content: "", citations: [], status: "running", question };
-    setEntries(previous => [...previous, { role: "user", content: message, citations: [] }, answer]);
+    const answer: ChatEntry = { role: "assistant", content: "", citations: [], attachments: [], status: "running", question };
+    setEntries(previous => [...previous, { role: "user", content: message, citations: [], attachments: [] }, answer]);
     const update = (patch: Partial<ChatEntry>) => {
       if (active.current !== request) return;
       setEntries(previous => [...previous.slice(0, -1), { ...previous[previous.length - 1], ...patch }]);
@@ -130,6 +136,7 @@ function Conversation({ initialId, onSelect }: { initialId: number | null; onSel
       }
       let content = "";
       let citations: AgentCitation[] = [];
+      let attachments: AgentTrace[] = [];
       const done = await streamAgentChat({ sessionId: session.current, message, scope: question.scope }, event => {
         if (event.type === "delta") {
           content += event.text;
@@ -137,6 +144,9 @@ function Conversation({ initialId, onSelect }: { initialId: number | null; onSel
         } else if (event.type === "citation") {
           citations = [...citations, event.citation];
           update({ citations });
+        } else if (event.type === "trace") {
+          attachments = [...attachments, event.trace];
+          update({ attachments });
         }
       }, request.signal);
       update({ status: "done", citationCount: done.citation_count });
@@ -206,6 +216,9 @@ function Conversation({ initialId, onSelect }: { initialId: number | null; onSel
                 {entry.status === "done" && <strong className="run-result__status">核查完成</strong>}
                 {entry.status === "stopped" && <strong className="muted">已停止</strong>}
                 {entry.content && <p className="run-card__text trace-text">{entry.content}</p>}
+                {entry.attachments.map((trace, position) => (
+                  <LostTraceStrip key={trace.parcel_no + ":" + position} trace={trace} />
+                ))}
                 {entry.citations.length > 0 && <AgentEvidence citations={entry.citations} />}
                 {entry.citationCount !== undefined && <p className="sheet-note">引用证据 {entry.citationCount} 项</p>}
                 {entry.status === "failed" && entry.question && (

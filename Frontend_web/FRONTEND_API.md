@@ -233,12 +233,13 @@
 
 ## 5. Agent 对话接口
 ### 5.1 无状态流式对话 `POST /agent/chat`
-本无状态入口不读写任何会话表：**前端持有全部历史、每次全量传入**，刷新后由前端自行恢复或丢弃。需要服务端持久化的会话见 5.1.1（双入口并存，历史真源以所选入口为准）。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，其中货架和层号须用 JSON 整数，层号仅 1–20，其余同 3.1；出现其他字段 422）。响应 `text/event-stream`，四类 SSE 事件（每条 `data` 为一行 JSON）：
+本无状态入口不读写任何会话表：**前端持有全部历史、每次全量传入**，刷新后由前端自行恢复或丢弃。需要服务端持久化的会话见 5.1.1（双入口并存，历史真源以所选入口为准）。请求体（JSON、上限 256 KiB、历史最多 50 条，超限 413）：`messages`（必填，`[{"role":"user"|"assistant","content":"string"}]` 按时间升序、最后一项须为 user）、`scope`（可选对象｜null，字段只能来自四张表：`human_id`、`action`、`camera_id`、`shelf_id`、`levels`、`recording_id`、`time_from`、`time_to`，其中货架和层号须用 JSON 整数，层号仅 1–20，其余同 3.1；出现其他字段 422）。响应 `text/event-stream`，五类 SSE 事件（每条 `data` 为一行 JSON）：
 | 事件名 | `data` 结构 | 说明 |
 | --- | --- | --- |
 | `delta` | `{"text":"增量文本"}` | 逐段追加到当前回答气泡 |
 | `citation` | `{"citation":{…}}` | 一条结构化引用（结构见 5.3），可与文本交错到达，据此渲染证据卡 |
-| `done` | `{"finish_reason":"stop","citation_count":2}` | 正常结束，收尾并显示引用数 |
+| `trace` | `{"trace":{…}}` | 快递丢失追溯附件（结构见 5.3.1，`add-parcel-lost-trace`），据此在回答下方渲染人物 icon 行；同一单号每轮至多一条 |
+| `done` | `{"finish_reason":"stop","citation_count":2,"attachment_count":1}` | 正常结束，收尾并显示引用数与附件数 |
 | `error` | `{"code","message","request_id"}` | 生成失败，结构同第 1 节错误体（如 503 `dependency_unavailable`） |
 停止：前端直接中断连接（`AbortController.abort()` 或取消读取流），服务端检测断开即停；无状态入口本轮不持久化，已收文本标注「已停止」；有状态入口保存已收部分文本（见 5.1.1），不另设停止接口。超时：请求发出 30 秒无任何事件提示「助手响应超时，请重试」并中断；已出文本后 30 秒无增量提示「生成中断」并保留已收内容。收到 `error` 显示 `message` 并提供用同一份 `messages` 重试，不把错误文本当结论。
 ### 5.1.1 有状态会话接口（服务端持久化，`add-agent-conversation`）
@@ -249,10 +250,10 @@
 | `POST /agent/sessions` | 建会话，请求 `{"title":string?}`（缺省 `null`；首轮后缺省标题取首条用户消息前 50 字），201 返回 `{"id","title","created_at","updated_at"}` |
 | `GET /agent/sessions?cursor&limit` | 会话列表（默认 20、上限 100）：`{"items":[...],"next_cursor"}` |
 | `GET /agent/sessions/{id}` | 会话详情；不存在 404 `not_found` |
-| `GET /agent/sessions/{id}/messages?after_id&limit` | 历史（默认 100、上限 100）：`items` 为 `{"id","role","content","citations","created_at"}` |
-| `POST /agent/sessions/{id}/chat` | 提交一轮：`{"message":必填非空字符串,"scope"?}`（口径同 5.1）；SSE 同四类事件，`done` 额外含 `session_id` 与助手消息 `message_id` |
+| `GET /agent/sessions/{id}/messages?after_id&limit` | 历史（默认 100、上限 100）：`items` 为 `{"id","role","content","citations","attachments","created_at"}`，助手消息的 `attachments` 为本轮已下发的 `trace` 集合快照（旧消息为 `[]`） |
+| `POST /agent/sessions/{id}/chat` | 提交一轮：`{"message":必填非空字符串,"scope"?}`（口径同 5.1）；SSE 同五类事件，`done` 额外含 `session_id` 与助手消息 `message_id` |
 
-注意：同一会话同时只允许一轮进行中，冲突 409 `session_busy`（不入队）；断开即停，已收部分文本落库为助手消息（`citations` 为 `[]`）；运行时不可用时建流前返回 503 `dependency_unavailable`，会话读写不受影响。
+注意：同一会话同时只允许一轮进行中，冲突 409 `session_busy`（不入队）；断开即停，已收部分文本落库为助手消息（`citations` 与 `attachments` 均为 `[]`）；运行时不可用时建流前返回 503 `dependency_unavailable`，会话读写不受影响。
 
 ### 5.2 Agent 内部只读工具清单（服务端内部实现，非对外接口）
 | 工具 | 入参 | 出参（对应表字段） |
@@ -260,13 +261,42 @@
 | 查事件列表 | `scope` 筛选字段 + 分页上限 100 | `events` 行：`id`、`human_id`、`action`、`camera_id`、`started_at`、`ended_at`、`recording_id` 及关联 `shelf_id`、`levels` |
 | 查事件详情 | `event_id` | 事件行 + 所属 `recordings` 行 + 5 行 `action_details`（`id`、`shelf_id`、`levels`、派生帧时间）+ 人物封面可用性 |
 | 查人物 | `human_id` | `person_profiles` 行（不含特征向量）：`id`、`human_id`、`first_seen_at`、封面可用性、最近事件派生三元组 |
-工具均只读；查不到以空结果返回模型，模型须按 5.3 如实说明。
+| 查快递丢失追溯 | `parcel_no`（精确匹配，不受 `scope` 限制） | 入库锚点（货架/层/时刻）、窗口 `[入库, 现在)` 被出库截断、按 `human_id` 分组的人物及其事件时刻、合并的未识别事件；单号未登记 / 从未入库返回 `error` |
+工具均只读，不返回任何存储路径；查不到以空结果返回模型，模型须按 5.3 如实说明。
 ### 5.3 引用纪律与表述口径
 每个事实陈述必须带引用，且只能引用**本轮工具实际查到的行**：
 ```json
 {"event_id":21,"recording_id":11,"action_detail_id":31,"human_id":"person-a-001","action":"interaction","started_at":"2026-12-18T09:10:00.000Z","shelf_id":3,"levels":3,"frame_index":1,"captured_at":"2026-12-18T09:10:00.000Z"}
 ```
-`action_detail_id`、`frame_index`、`captured_at` 仅关键帧级引用有值，事件级引用三者为 null。查不到就直说「未查到符合条件的事件」并报明实际筛选条件，不编造、不拿近似行冒充命中行。表中没有取件/包裹/归属字段：只能陈述「某人于某时在某货架第几层有一次交互事件」，不许下「拿走了某件物品」「丢失」「责任人」之类结论。`human_id` 为 null 表述为「未识别人物（事件 id 为 N）」，不得与任何已建档人物关联，也不得把多次未识别事件断定为同一人。
+`action_detail_id`、`frame_index`、`captured_at` 仅关键帧级引用有值，事件级引用三者为 null。查不到就直说「未查到符合条件的事件」并报明实际筛选条件，不编造、不拿近似行冒充命中行。表中没有取件/包裹/归属字段：只能陈述「某人于某时在某货架第几层有一次交互事件」，不许下「拿走了某件物品」「责任人」之类结论；快递丢失场景必须先调用单号工具，只陈述工具返回的入库位置、时间窗与交互人物，不得认定某人取走了包裹。`human_id` 为 null 表述为「未识别人物（事件 id 为 N）」，不得与任何已建档人物关联，也不得把多次未识别事件断定为同一人。
+
+快递丢失追溯使用第二类引用标记 `[[cite:parcel=快递单号]]`（单号原样填写，每个单号一轮只引用一次，紧跟在描述该包裹追溯结果的句子后）。服务端只放行本轮工具已登记的单号，放行后下发一条 `trace` 事件并把附件随助手消息持久化；未登记单号的标记被丢弃且不进入可见文本。
+#### 5.3.1 `trace` 附件结构
+```json
+{
+  "type": "parcel_lost_trace",
+  "parcel_no": "SF000123",
+  "conclusion": "candidates_found",
+  "anchor": {"shelf_id": 3, "levels": 3, "pickup_code": "8-3-1024", "inbound_at": "2026-12-18T09:00:00.000Z"},
+  "window": {"window_start": "2026-12-18T09:00:00.000Z", "window_end": "2026-12-19T08:00:00.000Z", "window_source": "derived", "anchor_outbound_at": null},
+  "persons": [
+    {
+      "human_id": "person-a-001",
+      "event_count": 2,
+      "first_interacted_at": "2026-12-18T09:10:00.000Z",
+      "last_interacted_at": "2026-12-18T15:05:00.000Z",
+      "icon_url": "/api/v1/events/21/action-details/31/media",
+      "icon_source": "frame",
+      "timeline": [
+        {"event_id": 21, "action": "interaction", "started_at": "2026-12-18T09:10:00.000Z", "recording_id": 11, "camera_id": "shelf-cam-1", "shelf_id": 3, "levels": 3, "media_url": "/api/v1/recordings/11/media", "offset_seconds": 60, "thumbnail_url": "/api/v1/events/21/action-details/31/media"}
+      ]
+    }
+  ],
+  "unknown": null,
+  "note": "候选人仅表示在锚点货架/层数与时间窗内有过交互的已知人物，不证明其取走目标包裹。"
+}
+```
+`conclusion` 取值：`candidates_found`、`only_unknown_events`、`no_candidates_in_coverage`、`location_incomplete`（锚点缺货架/层，此时 `persons` 为空且 `unknown` 为 null）。`persons` 按 `human_id` 去重、按最近交互时刻倒序；`unknown` 为合并后的「未识别」条目（`human_id` 为 null），无未识别事件时为 null。`icon_source` 为 `frame`（该人物窗口内关键帧按 `(human_id, parcel_no)` 确定性随机选一张）、`cover`（回退人物封面）或 `none`（`icon_url` 为 null，前端显示占位）。`timeline` 按 `started_at` 升序；`media_url` / `thumbnail_url` 在文件缺失时为 null；`offset_seconds` 为事件起点在录像内的偏移秒数，播放器 `loadedmetadata` 后 seek 到该值。
 ### 5.4 完整示例（问：今天 3 号货架第三层有哪些交互）
 ```text
 POST /api/v1/agent/chat
@@ -278,7 +308,7 @@ data: {"citation":{"event_id":21,"recording_id":11,"action_detail_id":31,"human_
 event: delta
 data: {"text":"，人物 person-a-001 于 09:10 在 3 号货架第 3 层交互。"}
 event: done
-data: {"finish_reason":"stop","citation_count":1}
+data: {"finish_reason":"stop","citation_count":1,"attachment_count":0}
 ```
 证据卡渲染：`human_id`（或「未识别人物」）、`action` 中文名、`shelf_id`+`levels`、`started_at` 本地时刻、`frame_index` 与 `captured_at`（null 时不显示时间）、以 `event_id+action_detail_id` 拼出的关键帧图片 URL。点「看录像」跳事件详情并 seek（用详情的 `offset_seconds` 或 `captured_at − recordings.started_at` 自算，公式见 4.1）；点「看 3D」跳孪生页并带 `event_id+shelf_id+levels`，由前端静态映射（第 6 节）高亮对应货架层。
 
@@ -407,6 +437,23 @@ export interface Citation {
   human_id: string | null; action: Action; started_at: string | null;
   shelf_id: number | null; levels: number | null;
   frame_index: number | null; captured_at: string | null;
+}
+export interface TraceEvent {
+  event_id: number; action: Action; started_at: string | null; recording_id: number;
+  camera_id: string | null; shelf_id: number | null; levels: number | null;
+  media_url: string | null; offset_seconds: number | null; thumbnail_url: string | null;
+}
+export interface TracePerson {
+  human_id: string | null; event_count: number;
+  first_interacted_at: string | null; last_interacted_at: string | null;
+  icon_url: string | null; icon_source: "frame" | "cover" | "none"; timeline: TraceEvent[];
+}
+export interface ParcelLostTrace {
+  type: "parcel_lost_trace"; parcel_no: string;
+  conclusion: "candidates_found" | "only_unknown_events" | "no_candidates_in_coverage" | "location_incomplete";
+  anchor: { shelf_id: number | null; levels: number | null; pickup_code: string | null; inbound_at: string | null };
+  window: { window_start: string | null; window_end: string | null; window_source: string; anchor_outbound_at: string | null };
+  persons: TracePerson[]; unknown: TracePerson | null; note: string;
 }
 export interface ChatMessage { role: "user" | "assistant"; content: string; }
 export interface TwinPerson {

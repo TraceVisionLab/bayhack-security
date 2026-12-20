@@ -18,9 +18,18 @@ import sys
 import threading
 import uuid
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, NamedTuple, Protocol
 
-MARKER_RE = re.compile(r"\[\[cite:event=(\d+)(?::detail=(\d+))?\]\]")
+# ``event`` markers cite rows the event tools returned; ``parcel`` markers cite a
+# parcel number the lost-search tool registered in the turn trace.
+MARKER_RE = re.compile(r"\[\[cite:(?:event=(\d+)(?::detail=(\d+))?|parcel=([^\]]+))\]\]")
+
+
+class CitationMarker(NamedTuple):
+    kind: str  # "event" or "parcel"
+    event_id: int | None = None
+    action_detail_id: int | None = None
+    parcel_no: str | None = None
 
 
 class RuntimeUnavailableError(Exception):
@@ -35,30 +44,34 @@ class TurnTrace:
     """Citable row keys fetched by tools during one turn.
 
     Records are kept in memory and, when ``path`` is set, appended as JSONL
-    lines ``{"event_id":…, "action_detail_id":…|null}``.  The MCP subprocess
-    writes the same file, so :meth:`allowed` re-reads it before answering.
+    lines ``{"event_id":…, "action_detail_id":…|null}`` or
+    ``{"parcel_no":…}``.  The MCP subprocess writes the same file, so
+    :meth:`allowed` / :meth:`allowed_parcel` re-read it before answering.
     """
 
     def __init__(self, path: str | Path | None = None) -> None:
         self._path = Path(path) if path else None
         self._event_ids: set[int] = set()
         self._pairs: set[tuple[int, int]] = set()
+        self._parcel_nos: set[str] = set()
+
+    def _append(self, item: dict) -> None:
+        if self._path is None:
+            return
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(item, separators=(",", ":"), ensure_ascii=False) + "\n")
+        except OSError:
+            pass
 
     def record(self, event_id: int, action_detail_id: int | None = None) -> None:
         self._add(event_id, action_detail_id)
-        if self._path is not None:
-            try:
-                self._path.parent.mkdir(parents=True, exist_ok=True)
-                with self._path.open("a", encoding="utf-8") as fh:
-                    fh.write(
-                        json.dumps(
-                            {"event_id": event_id, "action_detail_id": action_detail_id},
-                            separators=(",", ":"),
-                        )
-                        + "\n"
-                    )
-            except OSError:
-                pass
+        self._append({"event_id": event_id, "action_detail_id": action_detail_id})
+
+    def record_parcel(self, parcel_no: str) -> None:
+        self._parcel_nos.add(parcel_no)
+        self._append({"parcel_no": parcel_no})
 
     def _add(self, event_id: int, action_detail_id: int | None) -> None:
         self._event_ids.add(event_id)
@@ -77,7 +90,12 @@ class TurnTrace:
                 item = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(item, dict) and isinstance(item.get("event_id"), int):
+            if not isinstance(item, dict):
+                continue
+            parcel_no = item.get("parcel_no")
+            if isinstance(parcel_no, str) and parcel_no:
+                self._parcel_nos.add(parcel_no)
+            if isinstance(item.get("event_id"), int):
                 detail = item.get("action_detail_id")
                 self._add(item["event_id"], detail if isinstance(detail, int) else None)
 
@@ -86,6 +104,10 @@ class TurnTrace:
         if action_detail_id is None:
             return event_id in self._event_ids
         return (event_id, action_detail_id) in self._pairs
+
+    def allowed_parcel(self, parcel_no: str) -> bool:
+        self._refresh_from_file()
+        return parcel_no in self._parcel_nos
 
 
 class CitationMarkerParser:
@@ -99,17 +121,22 @@ class CitationMarkerParser:
     def __init__(self) -> None:
         self._buffer = ""
 
-    def feed(self, chunk: str) -> tuple[str, list[tuple[int, int | None]]]:
+    def feed(self, chunk: str) -> tuple[str, list[CitationMarker]]:
         self._buffer += chunk
-        markers: list[tuple[int, int | None]] = []
+        markers: list[CitationMarker] = []
         visible: list[str] = []
         while True:
             match = MARKER_RE.search(self._buffer)
             if match is None:
                 break
             visible.append(self._buffer[: match.start()])
-            detail = match.group(2)
-            markers.append((int(match.group(1)), int(detail) if detail else None))
+            if match.group(3) is not None:
+                markers.append(CitationMarker("parcel", parcel_no=match.group(3)))
+            else:
+                detail = match.group(2)
+                markers.append(
+                    CitationMarker("event", int(match.group(1)), int(detail) if detail else None)
+                )
             self._buffer = self._buffer[match.end() :]
         hold_at = self._buffer.rfind("[[")
         if hold_at != -1 and "]]" not in self._buffer[hold_at:]:
@@ -177,12 +204,15 @@ _SYSTEM_INSTRUCTIONS = """你是安防事件追溯助手，只能基于工具实
 - mcp__bayhack__bayhack_list_events：按条件查事件列表（可带 human_id/action/camera_id/shelf_id/levels/recording_id/time_from/time_to/limit）
 - mcp__bayhack__bayhack_event_detail：按 event_id 查事件详情（含关键帧列表）
 - mcp__bayhack__bayhack_person：按 human_id 查人物档案
+- mcp__bayhack__bayhack_parcel_lost_search：按快递单号查丢失追溯（返回入库锚点货架/层、时间窗、窗口内在该位置有过交互的人物及其事件时刻、未识别事件；单号未登记或从未入库时返回 error）
 
 引用纪律：
 - 每个事实陈述必须引用本轮工具实际查到的行。在对应句子后紧跟引用标记：
-  事件级 [[cite:event=事件ID]]，关键帧级 [[cite:event=事件ID:detail=关键帧ID]]。
+  事件级 [[cite:event=事件ID]]，关键帧级 [[cite:event=事件ID:detail=关键帧ID]]，
+  快递丢失追溯级 [[cite:parcel=快递单号]]（单号原样填写，每个单号只引用一次）。
 - 只引用工具返回过的行；查不到就直说「未查到符合条件的事件」并报明实际筛选条件，不要编造。
-- 表中没有取件/包裹/归属字段：只能陈述某人于某时在某货架第几层有一次交互事件，不得下「拿走了某件物品」「丢失」「责任人」之类结论。
+- 表中没有取件/包裹归属字段：只能陈述某人于某时在某货架第几层有一次交互事件，不得断言某人「拿走了某件物品」或认定「责任人」。
+- 用户提到快递丢失、找不到包裹并给出单号时，必须先调用 bayhack_parcel_lost_search，再只陈述工具返回的入库位置、时间窗、在该位置有过交互的人物及其事件时刻，并用 [[cite:parcel=单号]] 引用；工具返回 error 时如实转述原因，不要引用该单号。
 - human_id 为 null 表述为「未识别人物（事件 id 为 N）」，不得与任何已建档人物关联。
 - 引用标记原样输出，不要写成其他形式，也不要在正文中复述标记。"""
 

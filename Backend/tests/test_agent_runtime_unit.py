@@ -11,11 +11,13 @@ import threading
 import pytest
 
 from app.agent.runtime import (
+    CitationMarker,
     CitationMarkerParser,
     DeepSeekHarnessRuntime,
     FakeRuntime,
     RuntimeUnavailableError,
     TurnTrace,
+    _SYSTEM_INSTRUCTIONS,
     _notification_text,
 )
 from app.core.config import Settings
@@ -27,15 +29,38 @@ def test_marker_split_across_chunks():
     visible2, markers2 = parser.feed("detail=31]]，在 E3。")
     assert visible1 == "找到 1 条"
     assert markers1 == []
-    assert markers2 == [(21, 31)]
+    assert markers2 == [CitationMarker("event", 21, 31)]
     assert visible2 == "，在 E3。"
     assert parser.flush() == ""
+
+
+def test_parcel_marker_split_across_chunks():
+    parser = CitationMarkerParser()
+    visible1, markers1 = parser.feed("包裹 SF0001 入库于 A3[[cite:par")
+    visible2, markers2 = parser.feed("cel=SF0001]]，之后有人交互。")
+    assert (visible1, markers1) == ("包裹 SF0001 入库于 A3", [])
+    assert markers2 == [CitationMarker("parcel", parcel_no="SF0001")]
+    assert visible2 == "，之后有人交互。"
+    assert parser.flush() == ""
+
+
+def test_mixed_markers_in_one_chunk():
+    parser = CitationMarkerParser()
+    visible, markers = parser.feed(
+        "a [[cite:event=3]] b [[cite:parcel=SF-1]] c [[cite:event=4:detail=9]] d"
+    )
+    assert markers == [
+        CitationMarker("event", 3, None),
+        CitationMarker("parcel", parcel_no="SF-1"),
+        CitationMarker("event", 4, 9),
+    ]
+    assert visible == "a  b  c  d"
 
 
 def test_event_level_marker_and_flush():
     parser = CitationMarkerParser()
     visible, markers = parser.feed("看 [[cite:event=7]] 与 [[unclosed")
-    assert markers == [(7, None)]
+    assert markers == [CitationMarker("event", 7, None)]
     assert visible == "看  与 "
     assert parser.flush() == "[[unclosed"
 
@@ -45,13 +70,26 @@ def test_trace_allowed_from_memory_and_file(tmp_path):
     trace = TurnTrace(path)
     trace.record(21, None)
     trace.record(21, 31)
+    trace.record_parcel("SF0001")
     assert trace.allowed(21)
     assert trace.allowed(21, 31)
     assert not trace.allowed(21, 32)
     assert not trace.allowed(22)
+    assert trace.allowed_parcel("SF0001")
+    assert not trace.allowed_parcel("SF0002")
     fresh = TurnTrace(path)
     assert fresh.allowed(21, 31)
     assert fresh.allowed(21)
+    assert fresh.allowed_parcel("SF0001")
+    assert not fresh.allowed_parcel("SF0002")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[-1] == '{"parcel_no":"SF0001"}'
+
+
+def test_system_instructions_cover_parcel_tool():
+    assert "mcp__bayhack__bayhack_parcel_lost_search" in _SYSTEM_INSTRUCTIONS
+    assert "[[cite:parcel=" in _SYSTEM_INSTRUCTIONS
+    assert "bayhack_list_events" in _SYSTEM_INSTRUCTIONS
 
 
 @pytest.fixture()

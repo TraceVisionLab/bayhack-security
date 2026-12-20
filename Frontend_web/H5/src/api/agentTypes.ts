@@ -20,11 +20,68 @@ export interface AgentCitation {
   captured_at: string | null;
 }
 
+/** One interaction on the anchor shelf level inside the trace window. */
+export interface AgentTraceEvent {
+  event_id: number;
+  action: AgentAction;
+  started_at: string | null;
+  recording_id: number;
+  camera_id: string | null;
+  shelf_id: number | null;
+  levels: number | null;
+  /** Recording media URL (original variant) or null when the file is missing. */
+  media_url: string | null;
+  /** Seconds between the recording start and the event start. */
+  offset_seconds: number | null;
+  /** First usable keyframe of the event, or null. */
+  thumbnail_url: string | null;
+}
+
+/** One identified person (or the merged unidentified entry when human_id is null). */
+export interface AgentTracePerson {
+  human_id: string | null;
+  event_count: number;
+  first_interacted_at: string | null;
+  last_interacted_at: string | null;
+  icon_url: string | null;
+  icon_source: "frame" | "cover" | "none";
+  timeline: AgentTraceEvent[];
+}
+
+export type AgentTraceConclusion =
+  | "candidates_found"
+  | "only_unknown_events"
+  | "no_candidates_in_coverage"
+  | "location_incomplete";
+
+/** Structured lost-parcel trace attached to an assistant message. */
+export interface AgentTrace {
+  type: "parcel_lost_trace";
+  parcel_no: string;
+  conclusion: AgentTraceConclusion;
+  anchor: {
+    shelf_id: number | null;
+    levels: number | null;
+    pickup_code: string | null;
+    inbound_at: string | null;
+  };
+  window: {
+    window_start: string | null;
+    window_end: string | null;
+    window_source: string;
+    anchor_outbound_at: string | null;
+  };
+  persons: AgentTracePerson[];
+  unknown: AgentTracePerson | null;
+  note: string;
+}
+
 export interface AgentMessage {
   id: number;
   role: "user" | "assistant";
   content: string;
   citations: AgentCitation[];
+  attachments: AgentTrace[];
   created_at: string;
 }
 
@@ -43,6 +100,7 @@ export interface AgentStreamDone {
   type: "done";
   finish_reason: string;
   citation_count: number;
+  attachment_count: number;
   session_id: number;
   message_id: number;
 }
@@ -50,6 +108,7 @@ export interface AgentStreamDone {
 export type AgentStreamEvent =
   | { type: "delta"; text: string }
   | { type: "citation"; citation: AgentCitation }
+  | { type: "trace"; trace: AgentTrace }
   | AgentStreamDone
   | { type: "error"; code: string; message: string; request_id: string };
 

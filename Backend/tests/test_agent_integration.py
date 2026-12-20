@@ -6,6 +6,7 @@ Run inside the application container after migrations 001-004, e.g.:
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 
@@ -115,6 +116,7 @@ def test_message_history_order_and_after_id(client_and_pool):
         params={"after_id": body["next_cursor"]},
     ).json()
     assert [m["content"] for m in rest["items"]] == ["第二问"]
+    assert all(m["attachments"] == [] for m in body["items"] + rest["items"])
     assert client.get("/api/v1/agent/sessions/999999999/messages").status_code == 404
 
 
@@ -234,6 +236,200 @@ def test_fabricated_citation_dropped(client_and_pool):
                 cur.execute("DELETE FROM events WHERE human_id = %s", (human_id,))
                 cur.execute("DELETE FROM recordings WHERE human_id = %s", (human_id,))
                 cur.execute("DELETE FROM person_profiles WHERE human_id = %s", (human_id,))
+
+
+def _insert_lost_fixture(pool, human_id: str, parcel_no: str, shelf_id: int | None = None, levels: int = 3):
+    """Person + inbound parcel + one framed interaction on that shelf level.
+
+    The shelf defaults to a random id so other suites' rows on the shared
+    database never fall inside this parcel's trace window.
+    """
+    shelf_id = shelf_id or (int(_suffix()[:6], 16) + 1)
+    _insert_person(pool, human_id)
+    started = _dt("2026-12-18T09:10:00Z")
+    with pool.connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("INSERT INTO parcels (parcel_no) VALUES (%s) RETURNING id", (parcel_no,))
+                parcel_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO parcel_records (parcel_id, client_record_id, record_type, "
+                    "pickup_code, shelf_id, levels, occurred_at) "
+                    "VALUES (%s, %s, 'inbound', '8-3-1024', %s, %s, %s)",
+                    (parcel_id, f"scan-{_suffix()}", shelf_id, levels, _dt("2026-12-18T09:00:00Z")),
+                )
+                cur.execute(
+                    "INSERT INTO recordings (started_at, ended_at, human_id, action, file_path) "
+                    "VALUES (%s, %s, %s, 'interaction', %s) RETURNING id",
+                    (_dt("2026-12-18T09:09:00Z"), _dt("2026-12-18T09:11:00Z"), human_id, "recordings/x/source.mp4"),
+                )
+                recording_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO events (human_id, action, camera_id, started_at, ended_at, "
+                    "recording_id, shelf_id, levels, review_reasons) "
+                    "VALUES (%s, 'interaction', 'shelf-cam-1', %s, %s, %s, %s, %s, '{}'::text[]) "
+                    "RETURNING id",
+                    (human_id, started, _dt("2026-12-18T09:10:30Z"), recording_id, shelf_id, levels),
+                )
+                event_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO action_details (event_id, shelf_id, levels, image_path) "
+                    "VALUES (%s, %s, %s, %s) RETURNING id",
+                    (event_id, shelf_id, levels, f"frames/{event_id}.jpg"),
+                )
+                detail_id = cur.fetchone()[0]
+    return shelf_id, recording_id, event_id, detail_id
+
+
+def _delete_lost_fixture(pool, human_id: str, parcel_no: str):
+    with pool.connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM action_details WHERE event_id IN (SELECT id FROM events WHERE human_id = %s)", (human_id,))
+                cur.execute("DELETE FROM events WHERE human_id = %s", (human_id,))
+                cur.execute("DELETE FROM recordings WHERE human_id = %s", (human_id,))
+                cur.execute("DELETE FROM person_profiles WHERE human_id = %s", (human_id,))
+                cur.execute("DELETE FROM parcel_records WHERE parcel_id IN (SELECT id FROM parcels WHERE parcel_no = %s)", (parcel_no,))
+                cur.execute("DELETE FROM parcels WHERE parcel_no = %s", (parcel_no,))
+
+
+def _parse_sse(body: str) -> list[tuple[str, dict]]:
+    events: list[tuple[str, dict]] = []
+    name, data = None, []
+    for line in body.splitlines():
+        if line == "":
+            if data:
+                events.append((name, json.loads("\n".join(data))))
+            name, data = None, []
+        elif line.startswith("event: "):
+            name = line[7:]
+        elif line.startswith("data: "):
+            data.append(line[6:])
+    return events
+
+
+def test_parcel_marker_yields_trace_and_persists(client_and_pool):
+    client, pool, app = client_and_pool
+    suffix = _suffix()
+    human_id, parcel_no = f"person-lost-{suffix}", f"SF{suffix}"
+    shelf, recording_id, event_id, detail_id = _insert_lost_fixture(pool, human_id, parcel_no)
+
+    def responder(history, user_message, scope, trace, cancel, emit):
+        trace.record_parcel(parcel_no)
+        trace.record(event_id, detail_id)
+        emit(f"包裹已定位[[cite:parcel={parcel_no}]]，有一次交互[[cite:event={event_id}:detail={detail_id}]]。")
+        return ""
+
+    app.state.agent_runtime.responder = responder
+    session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
+    try:
+        with client.stream(
+            "POST",
+            f"/api/v1/agent/sessions/{session_id}/chat",
+            json={"message": f"快递 {parcel_no} 丢了", "scope": {"shelf_id": 1}},
+        ) as response:
+            body = "".join(response.iter_text())
+        events = _parse_sse(body)
+        kinds = [name for name, _ in events]
+        assert kinds.count("done") == 1 and kinds[-1] == "done"
+        assert kinds.index("trace") < kinds.index("citation") < kinds.index("done")
+        assert "[[" not in body and "]]" not in body
+        trace = next(payload["trace"] for name, payload in events if name == "trace")
+        assert trace["type"] == "parcel_lost_trace" and trace["parcel_no"] == parcel_no
+        assert trace["conclusion"] == "candidates_found"
+        assert trace["anchor"]["shelf_id"] == shelf and trace["anchor"]["levels"] == 3
+        assert trace["anchor"]["inbound_at"] == "2026-12-18T09:00:00.000Z"
+        assert trace["anchor"]["pickup_code"] == "8-3-1024"
+        assert trace["window"]["window_start"] == "2026-12-18T09:00:00.000Z"
+        assert trace["window"]["window_source"] == "derived" and trace["window"]["anchor_outbound_at"] is None
+        assert trace["unknown"] is None and trace["note"]
+        assert [person["human_id"] for person in trace["persons"]] == [human_id]
+        person = trace["persons"][0]
+        assert person["event_count"] == 1 and person["icon_source"] == "frame"
+        assert person["icon_url"] == f"/api/v1/events/{event_id}/action-details/{detail_id}/media"
+        timeline = person["timeline"]
+        assert [item["event_id"] for item in timeline] == [event_id]
+        item = timeline[0]
+        assert item["media_url"] == f"/api/v1/recordings/{recording_id}/media"
+        assert item["thumbnail_url"] == f"/api/v1/events/{event_id}/action-details/{detail_id}/media"
+        assert item["offset_seconds"] == 60 and item["started_at"] == "2026-12-18T09:10:00.000Z"
+        done = next(payload for name, payload in events if name == "done")
+        assert done["citation_count"] == 1 and done["attachment_count"] == 1
+        stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
+        assistant = stored[1]
+        assert assistant["content"] == "包裹已定位，有一次交互。"
+        assert [c["event_id"] for c in assistant["citations"]] == [event_id]
+        assert assistant["attachments"] == [trace]
+    finally:
+        _delete_lost_fixture(pool, human_id, parcel_no)
+
+
+def test_fabricated_and_duplicate_parcel_markers(client_and_pool):
+    client, pool, app = client_and_pool
+    suffix = _suffix()
+    real, fake = f"SF-real-{suffix}", f"SF-fake-{suffix}"
+    _, _, _, _ = _insert_lost_fixture(pool, f"person-dup-{suffix}", real)
+
+    def responder(history, user_message, scope, trace, cancel, emit):
+        trace.record_parcel(real)
+        emit(f"真实[[cite:parcel={real}]]重复[[cite:parcel={real}]]伪造[[cite:parcel={fake}]]。")
+        return ""
+
+    app.state.agent_runtime.responder = responder
+    session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
+    try:
+        with client.stream(
+            "POST", f"/api/v1/agent/sessions/{session_id}/chat", json={"message": f"{real} 和 {fake} 都丢了"}
+        ) as response:
+            body = "".join(response.iter_text())
+        events = _parse_sse(body)
+        kinds = [name for name, _ in events]
+        assert kinds.count("trace") == 1 and kinds.count("done") == 1 and kinds[-1] == "done"
+        deltas = "".join(payload["text"] for name, payload in events if name == "delta")
+        assert deltas == "真实重复伪造。"
+        assert "[[" not in body
+        assert fake not in body
+        trace = next(payload["trace"] for name, payload in events if name == "trace")
+        assert trace["parcel_no"] == real
+        done = next(payload for name, payload in events if name == "done")
+        assert done["attachment_count"] == 1 and done["citation_count"] == 0
+        stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"][1]
+        assert [item["parcel_no"] for item in stored["attachments"]] == [real]
+        assert stored["citations"] == []
+    finally:
+        _delete_lost_fixture(pool, f"person-dup-{suffix}", real)
+
+
+def test_stateless_chat_emits_trace_without_rows(client_and_pool):
+    client, pool, app = client_and_pool
+    suffix = _suffix()
+    human_id, parcel_no = f"person-stateless-{suffix}", f"SF-stateless-{suffix}"
+    _insert_lost_fixture(pool, human_id, parcel_no)
+
+    def responder(history, user_message, scope, trace, cancel, emit):
+        trace.record_parcel(parcel_no)
+        emit(f"已定位[[cite:parcel={parcel_no}]]")
+        return ""
+
+    app.state.agent_runtime.responder = responder
+    with pool.connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM agent_messages")
+        before = cur.fetchone()[0]
+    try:
+        with client.stream(
+            "POST", "/api/v1/agent/chat", json={"messages": [{"role": "user", "content": f"{parcel_no} 丢了"}]}
+        ) as response:
+            body = "".join(response.iter_text())
+        events = _parse_sse(body)
+        kinds = [name for name, _ in events]
+        assert kinds.count("trace") == 1 and kinds[-1] == "done" and kinds.count("done") == 1
+        done = next(payload for name, payload in events if name == "done")
+        assert "session_id" not in done and "message_id" not in done and done["attachment_count"] == 1
+        with pool.connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM agent_messages")
+            assert cur.fetchone()[0] == before
+    finally:
+        _delete_lost_fixture(pool, human_id, parcel_no)
 
 
 def test_session_busy_rejects_concurrent_turn(client_and_pool):

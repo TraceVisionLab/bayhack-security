@@ -9,9 +9,11 @@ window); unknown keys are ignored.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
+from ..core.errors import ApiError
 from ..domain.derive import availability, parse_captured_at
+from ..domain.lost_trace import lost_trace
 from ..domain.validation import format_timestamp
 
 _EVENT_COLUMNS = (
@@ -147,6 +149,62 @@ def event_detail(conn, event_id: int) -> dict | None:
         "recording": recording,
         "action_details": frames,
         "person": person,
+    }
+
+
+def _trace_event_summary(event) -> dict:
+    return {
+        "event_id": event.event_id,
+        "action": event.action,
+        "started_at": _fmt(event.started_at),
+        "camera_id": event.camera_id,
+        "shelf_id": event.shelf_id,
+        "levels": event.levels,
+        "recording_id": event.recording_id,
+        "frame_available": event.thumbnail_action_detail_id is not None,
+    }
+
+
+def parcel_lost_search(conn, parcel_no: str, as_of: datetime | None = None) -> dict:
+    """Lost-parcel summary for the model: anchor, window, per-person event times.
+
+    Never includes storage paths or media URLs; the chat route rebuilds the
+    structured attachment from the same domain function and derives URLs.
+    Registration errors come back as ``{"error": code, "message": …}`` so
+    the model can relay them instead of citing the parcel.
+    """
+    try:
+        trace = lost_trace(conn, parcel_no, as_of or datetime.now(timezone.utc))
+    except ApiError as exc:
+        return {"error": exc.code, "message": exc.message}
+    anchor = dict(trace.anchor)
+    anchor["inbound_at"] = _fmt(anchor["inbound_at"])
+    return {
+        "parcel_no": trace.parcel_no,
+        "conclusion": trace.conclusion,
+        "anchor": anchor,
+        "window": {
+            "window_start": _fmt(trace.window_start),
+            "window_end": _fmt(trace.window_end),
+            "window_source": trace.window_source,
+            "anchor_outbound_at": _fmt(trace.anchor_outbound_at),
+        },
+        "persons": [
+            {
+                "human_id": person.human_id,
+                "event_count": len(person.events),
+                "first_interacted_at": _fmt(person.events[0].started_at),
+                "last_interacted_at": _fmt(person.events[-1].started_at),
+                "events": [_trace_event_summary(event) for event in person.events],
+            }
+            for person in trace.persons
+        ],
+        "unknown_events": (
+            [_trace_event_summary(event) for event in trace.unknown.events]
+            if trace.unknown is not None
+            else []
+        ),
+        "note": trace.note,
     }
 
 

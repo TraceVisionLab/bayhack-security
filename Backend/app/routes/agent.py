@@ -30,6 +30,8 @@ from ..agent.runtime import (
     TurnTrace,
 )
 from ..core.errors import ApiError, get_request_id
+from ..domain.derive import cover_url, frame_media_url, offset_seconds, recording_media_url
+from ..domain.lost_trace import LostTrace, TraceEntry, TraceEvent, lost_trace
 from ..domain.validation import (
     extract_query_params,
     format_timestamp,
@@ -62,7 +64,7 @@ _SCOPE_FIELDS = {
 }
 _ACTIONS = ("in", "out", "interaction")
 _SESSION_COLUMNS = "id, title, created_at, updated_at"
-_MESSAGE_COLUMNS = "id, role, content, citations, created_at"
+_MESSAGE_COLUMNS = "id, role, content, citations, attachments, created_at"
 
 
 def _validation(message: str, field: str, reason: str) -> ApiError:
@@ -106,7 +108,8 @@ def _message_item(row) -> dict:
         "role": row[1],
         "content": row[2],
         "citations": row[3] if isinstance(row[3], list) else [],
-        "created_at": _fmt(row[4]),
+        "attachments": row[4] if isinstance(row[4], list) else [],
+        "created_at": _fmt(row[5]),
     }
 
 
@@ -332,6 +335,84 @@ def _validate_marker(pool, trace: TurnTrace, event_id: int, detail_id: int | Non
         return agent_tools.build_citation(conn, event_id, detail_id)
 
 
+def _trace_event_item(event: TraceEvent) -> dict:
+    thumbnail_id = event.thumbnail_action_detail_id
+    return {
+        "event_id": event.event_id,
+        "action": event.action,
+        "started_at": _fmt(event.started_at),
+        "recording_id": event.recording_id,
+        "camera_id": event.camera_id,
+        "shelf_id": event.shelf_id,
+        "levels": event.levels,
+        "media_url": recording_media_url(event.recording_id, event.recording_file_path),
+        "offset_seconds": offset_seconds(event.started_at, event.recording_started_at),
+        "thumbnail_url": (
+            frame_media_url(event.event_id, thumbnail_id, event.thumbnail_image_path)
+            if thumbnail_id is not None
+            else None
+        ),
+    }
+
+
+def _trace_person_item(person: TraceEntry) -> dict:
+    icon = person.icon
+    icon_url = None
+    if icon.source == "frame":
+        icon_url = frame_media_url(icon.event_id, icon.action_detail_id, icon.image_path)
+    elif icon.source == "cover" and person.human_id is not None:
+        icon_url = cover_url(person.human_id, person.cover_path)
+    return {
+        "human_id": person.human_id,
+        "event_count": len(person.events),
+        "first_interacted_at": _fmt(person.events[0].started_at),
+        "last_interacted_at": _fmt(person.events[-1].started_at),
+        "icon_url": icon_url,
+        "icon_source": icon.source,
+        "timeline": [_trace_event_item(event) for event in person.events],
+    }
+
+
+def _trace_attachment(result: LostTrace) -> dict:
+    """Frontend projection of a lost trace: media URLs derived from row keys."""
+    return {
+        "type": "parcel_lost_trace",
+        "parcel_no": result.parcel_no,
+        "conclusion": result.conclusion,
+        "anchor": {
+            "shelf_id": result.anchor["shelf_id"],
+            "levels": result.anchor["levels"],
+            "pickup_code": result.anchor["pickup_code"],
+            "inbound_at": _fmt(result.anchor["inbound_at"]),
+        },
+        "window": {
+            "window_start": _fmt(result.window_start),
+            "window_end": _fmt(result.window_end),
+            "window_source": result.window_source,
+            "anchor_outbound_at": _fmt(result.anchor_outbound_at),
+        },
+        "persons": [_trace_person_item(person) for person in result.persons],
+        "unknown": _trace_person_item(result.unknown) if result.unknown is not None else None,
+        "note": result.note,
+    }
+
+
+def _validate_parcel(pool, trace: TurnTrace, parcel_no: str) -> dict | None:
+    allowed = False
+    for _ in range(3):
+        if trace.allowed_parcel(parcel_no):
+            allowed = True
+            break
+        threading.Event().wait(0.1)
+    if not allowed:
+        return None
+    with pool.connection() as conn:
+        try:
+            return _trace_attachment(lost_trace(conn, parcel_no))
+        except ApiError:
+            return None
+
+
 # --------------------------------------------------------------------------
 # Chat pipeline
 # --------------------------------------------------------------------------
@@ -404,6 +485,7 @@ async def _start_chat(
     visible_parts: list[str] = []
     sent_parts: list[str] = []
     citations: list[dict] = []
+    attachments: list[dict] = []
 
     def _put(item) -> bool:
         while not cancel.is_set():
@@ -429,20 +511,34 @@ async def _start_chat(
         if visible:
             visible_parts.append(visible)
             _put(("delta", visible))
-        for event_id, detail_id in markers:
-            citation = _validate_marker(pool, trace, event_id, detail_id)
+        for marker in markers:
+            if marker.kind == "parcel":
+                parcel_no = marker.parcel_no or ""
+                if any(item.get("parcel_no") == parcel_no for item in attachments):
+                    continue
+                attachment = _validate_parcel(pool, trace, parcel_no)
+                if attachment is not None:
+                    attachments.append(attachment)
+                    _put(("trace", attachment))
+                continue
+            citation = _validate_marker(pool, trace, marker.event_id, marker.action_detail_id)
             if citation is not None:
                 citations.append(citation)
                 _put(("citation", citation))
 
-    def _insert_assistant(content: str, items: list[dict]) -> int | None:
+    def _insert_assistant(content: str, items: list[dict], attached: list[dict]) -> int | None:
         with pool.connection() as conn:
             with conn.transaction():
                 with conn.cursor() as cur:
                     cur.execute(
-                        "INSERT INTO agent_messages (session_id, role, content, citations) "
-                        "VALUES (%s, 'assistant', %s, %s::jsonb) RETURNING id",
-                        (session_id, content, json.dumps(items, ensure_ascii=False)),
+                        "INSERT INTO agent_messages (session_id, role, content, citations, attachments) "
+                        "VALUES (%s, 'assistant', %s, %s::jsonb, %s::jsonb) RETURNING id",
+                        (
+                            session_id,
+                            content,
+                            json.dumps(items, ensure_ascii=False),
+                            json.dumps(attached, ensure_ascii=False),
+                        ),
                     )
                     new_id = cur.fetchone()[0]
                     cur.execute(
@@ -477,9 +573,9 @@ async def _start_chat(
             try:
                 if cancelled:
                     if sent_all.strip():
-                        _insert_assistant(sent_all, [])
+                        _insert_assistant(sent_all, [], [])
                 elif error is None:
-                    assistant_id = _insert_assistant(visible_all, citations)
+                    assistant_id = _insert_assistant(visible_all, citations, attachments)
             except Exception:
                 persist_failed = True
             with active_lock:
@@ -501,6 +597,7 @@ async def _start_chat(
             payload: dict = {
                 "finish_reason": "stop",
                 "citation_count": len(citations),
+                "attachment_count": len(attachments),
             }
             if session_id is not None:
                 payload["session_id"] = session_id
@@ -525,6 +622,8 @@ async def _start_chat(
                     yield _sse("delta", {"text": payload})
                 elif kind == "citation":
                     yield _sse("citation", {"citation": payload})
+                elif kind == "trace":
+                    yield _sse("trace", {"trace": payload})
                 elif kind == "done":
                     yield _sse("done", payload)
                     terminal = True
