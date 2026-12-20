@@ -1,6 +1,7 @@
 import { ArrowUp } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { H5_ENTRY, NAV_LINKS } from '../data/content'
+import { useRailMode } from '../lib/useRailMode'
 import { BrandLogo } from './BrandLogo'
 import { ExternalEntry } from './ExternalEntry'
 
@@ -8,11 +9,13 @@ const SECTION_IDS = NAV_LINKS.map((item) => item.href.slice(1))
 
 /**
  * 右侧固定侧边导航（桌面端）。
+ * 首屏隐藏（由顶部导航承担），滚动超过阈值后滑入接管。
  * 结构：品牌标识 → 章节列表（当前章节高亮）→ H5 入口 + 回到顶部。
  * 当前章节用滚动位置判定：视口上部 35% 处落在哪个章节，就高亮哪个。
  */
 export function SideNav() {
   const [active, setActive] = useState('')
+  const rail = useRailMode()
 
   useEffect(() => {
     let raf = 0
@@ -45,7 +48,11 @@ export function SideNav() {
   return (
     <aside
       aria-label="侧边导航"
-      className="fixed inset-y-0 right-0 z-50 hidden w-52 flex-col border-l border-line-dark bg-graphite-950/95 backdrop-blur-md lg:flex"
+      className={`fixed inset-y-0 right-0 z-50 hidden w-52 flex-col border-l border-line-dark bg-graphite-950/95 backdrop-blur-md transition-all duration-300 lg:flex ${
+        rail
+          ? 'visible translate-x-0 opacity-100'
+          : 'pointer-events-none invisible translate-x-full opacity-0'
+      }`}
     >
       <div className="px-5 pt-6">
         <a href="#top" aria-label="TraceScope Vision · 回到顶部">

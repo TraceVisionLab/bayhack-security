@@ -85,6 +85,21 @@ video {
   display: none;
 }
 
+/* ===== 侧边导航让位 =====
+   侧边导航滑入时，各区块用「内边距」而非「外边距」让出右侧宽度：
+   区块背景仍然铺满整宽，切换过程中不会露出页面底色形成空白条。 */
+@media (min-width: 1024px) {
+  .rail-shift > main > *,
+  .rail-shift > footer {
+    transition: padding-right 0.3s ease;
+  }
+
+  .rail-shift[data-rail='true'] > main > *,
+  .rail-shift[data-rail='true'] > footer {
+    padding-right: 13rem;
+  }
+}
+
 /* ===== reduced-motion 降级：一切动效归零，内容直接可读 ===== */
 @media (prefers-reduced-motion: reduce) {
   html {
