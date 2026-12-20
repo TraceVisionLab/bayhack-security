@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAbort } from "./format";
+import { EventFeed, type FeedFilter, type MonitorEvent } from "./api/monitor";
 
 /** Async loader with abort + reload, mirroring pages' data needs. */
 export function useLoad<T>(
@@ -123,4 +124,73 @@ export function useNow(intervalMs = 1000): number {
     return () => clearInterval(id);
   }, [intervalMs]);
   return now;
+}
+
+/** Paged real-event feed with abort + stale-response isolation per filter. */
+export function useEventFeed(filter: FeedFilter, pageSize = 20) {
+  const [items, setItems] = useState<MonitorEvent[]>([]);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [nonce, setNonce] = useState(0);
+  const feedRef = useRef<EventFeed | null>(null);
+  const busyRef = useRef(false);
+
+  useEffect(() => {
+    const feed = new EventFeed(filter, undefined, pageSize);
+    feedRef.current = feed;
+    const controller = new AbortController();
+    let cancelled = false;
+    setItems([]);
+    setError(null);
+    setLoading(true);
+    setLoadingMore(false);
+    setHasMore(true);
+    busyRef.current = true;
+    feed.loadMore(controller.signal).then(
+      (page) => {
+        if (cancelled || controller.signal.aborted) return;
+        busyRef.current = false;
+        setItems(page);
+        setHasMore(feed.hasMore);
+        setLoading(false);
+      },
+      (err: unknown) => {
+        if (cancelled || controller.signal.aborted || isAbort(err)) return;
+        busyRef.current = false;
+        setError(err);
+        setLoading(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [filter, pageSize, nonce]);
+
+  const loadMore = useCallback(() => {
+    const feed = feedRef.current;
+    if (!feed || busyRef.current || !feed.hasMore) return;
+    const controller = new AbortController();
+    busyRef.current = true;
+    setLoadingMore(true);
+    setError(null);
+    feed.loadMore(controller.signal).then(
+      (page) => {
+        busyRef.current = false;
+        setItems((prev) => [...prev, ...page]);
+        setHasMore(feed.hasMore);
+        setLoadingMore(false);
+      },
+      (err: unknown) => {
+        busyRef.current = false;
+        setLoadingMore(false);
+        if (!controller.signal.aborted && !isAbort(err)) setError(err);
+      },
+    );
+  }, []);
+
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  return { items, error, loading, loadingMore, hasMore, loadMore, reload };
 }

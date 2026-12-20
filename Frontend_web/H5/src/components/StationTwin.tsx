@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Spinner } from "./ui";
-import { useStation } from "../station";
 
 // The station twin is the static page kept in <repo>/3D_generation. twin3d.plugin.js
 // serves it from this app's origin, so it shares the /api proxy and reads the backend itself.
@@ -27,7 +26,6 @@ export function StationTwin(props: {
   playing: boolean;
   className?: string;
 }) {
-  const { mode } = useStation();
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{ key: string; ok: boolean } | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -38,13 +36,11 @@ export function StationTwin(props: {
   playingRef.current = props.playing;
 
   const src = useMemo(() => {
-    const query = new URLSearchParams({ embed: "card" });
-    // Mock mode stays off the network, so the twin plays the replay bundled with it.
-    if (mode === "mock") query.set("source", "replay");
-    // Backend event ids are integers. Mock ids (evt_0001) do not exist there.
-    else if (props.eventId && /^\d+$/.test(props.eventId)) query.set("event", props.eventId);
+    // Embedded twin always reads the backend; no bundled replay fallback.
+    const query = new URLSearchParams({ embed: "card", source: "api" });
+    if (props.eventId && /^\d+$/.test(props.eventId)) query.set("event", props.eventId);
     return `${TWIN_PAGE}?${query.toString()}`;
-  }, [mode, props.eventId]);
+  }, [props.eventId]);
 
   // One frame per address and retry; a result only counts for the frame it came from.
   const frameKey = `${attempt}:${src}`;

@@ -4,6 +4,9 @@ import { requestResponse } from "./client";
 import { ApiError } from "./errors";
 
 const IDLE_TIMEOUT_MS = 30_000;
+// The backend generates the full answer before the first SSE event, which
+// routinely takes 20-45s; only the wait for that first event gets the long budget.
+const INITIAL_IDLE_TIMEOUT_MS = 120_000;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -74,21 +77,27 @@ function parseEvent(name: string, json: string): AgentStreamEvent | null {
   if (!isObject(payload)) return null;
 
   switch (name) {
+    case "": // SSE default event ("message") carries plain text deltas
+    case "message":
     case "delta":
       return typeof payload.text === "string" ? { type: "delta", text: payload.text } : null;
     case "citation":
       return isCitation(payload.citation) ? { type: "citation", citation: payload.citation } : null;
     case "trace":
       return isTrace(payload.trace) ? { type: "trace", trace: payload.trace } : null;
-    case "done":
+    case "done": {
+      // Some backend builds omit attachment_count; the stream loop backfills
+      // it from the trace events actually received.
+      const attachmentCount = payload.attachment_count === undefined ? 0 : payload.attachment_count;
       if (typeof payload.finish_reason !== "string" || !payload.finish_reason
         || typeof payload.citation_count !== "number" || !Number.isSafeInteger(payload.citation_count) || payload.citation_count < 0
-        || typeof payload.attachment_count !== "number" || !Number.isSafeInteger(payload.attachment_count) || payload.attachment_count < 0
+        || typeof attachmentCount !== "number" || !Number.isSafeInteger(attachmentCount) || attachmentCount < 0
         || !isId(payload.session_id) || !isId(payload.message_id)) return null;
       return {
         type: "done", finish_reason: payload.finish_reason, citation_count: payload.citation_count,
-        attachment_count: payload.attachment_count, session_id: payload.session_id, message_id: payload.message_id,
+        attachment_count: attachmentCount, session_id: payload.session_id, message_id: payload.message_id,
       };
+    }
     case "error":
       if (typeof payload.code !== "string" || typeof payload.message !== "string" || typeof payload.request_id !== "string") return null;
       return { type: "error", code: payload.code, message: payload.message, request_id: payload.request_id };
@@ -112,10 +121,13 @@ export async function streamAgentChat(input: { sessionId: number; message: strin
   let requestId: string | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let hasText = false;
+  let receivedEvent = false;
+  let traceCount = 0;
   const resetIdleTimer = () => {
     clearTimeout(idleTimer);
+    const timeoutMs = receivedEvent ? IDLE_TIMEOUT_MS : INITIAL_IDLE_TIMEOUT_MS;
     idleTimer = setTimeout(() => controller.abort(new ApiError(0,
-      hasText ? "agent_stream_interrupted" : "agent_timeout", requestId)), IDLE_TIMEOUT_MS);
+      hasText ? "agent_stream_interrupted" : "agent_timeout", requestId)), timeoutMs);
   };
   const cancelReader = () => { void reader?.cancel().catch(() => {}); };
   controller.signal.addEventListener("abort", cancelReader, { once: true });
@@ -170,14 +182,21 @@ export async function streamAgentChat(input: { sessionId: number; message: strin
           if (event.type === "done" && event.session_id !== sessionId) throw invalidResponse();
           if (event.type === "delta" && event.text.length > 0) {
             hasText = true;
+            receivedEvent = true;
             resetIdleTimer();
           } else if (!hasText) {
+            receivedEvent = true;
             resetIdleTimer();
           }
 
-          onEvent(event);
+          if (event.type === "trace") traceCount += 1;
+          let delivered: AgentStreamEvent = event;
+          if (event.type === "done") {
+            delivered = { ...event, attachment_count: Math.max(event.attachment_count, traceCount) };
+          }
+          onEvent(delivered);
           controller.signal.throwIfAborted();
-          if (event.type === "done") return event;
+          if (delivered.type === "done") return delivered;
           if (event.type === "error") {
             throw new ApiError(response.status, event.code, event.request_id, event.message);
           }

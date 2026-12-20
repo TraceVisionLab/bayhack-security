@@ -133,3 +133,28 @@ export function seededRandom(seedText: string): () => number {
     return state / 4294967296;
   };
 }
+
+export const ACTION_LABEL: Record<string, string> = {
+  in: "进入驿站",
+  out: "离开驿站",
+  interaction: "货架交互",
+};
+
+export const actionLabel = (action: string | null | undefined): string =>
+  action ? (ACTION_LABEL[action] ?? "检测事件") : "未知动作";
+
+export const VERDICT_LABEL: Record<string, string> = {
+  consistent: "一致",
+  inconsistent: "不一致",
+  inconclusive: "证据不足",
+};
+
+export const verdictLabel = (verdict: string | null | undefined): string =>
+  verdict ? (VERDICT_LABEL[verdict] ?? verdict) : "未判定";
+
+/** Milliseconds duration as whole seconds for compact event rows. */
+export function durationLabel(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return "时长未知";
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+}

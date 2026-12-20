@@ -22,7 +22,7 @@ const citation = {
   event_id: 9, recording_id: 7, action_detail_id: 31, human_id: "person-1", action: "interaction",
   started_at: "2026-12-18T09:10:00.000Z", shelf_id: 3, levels: 3, frame_index: 1, captured_at: null,
 };
-const done = { finish_reason: "stop", citation_count: 1, session_id: 12, message_id: 32 };
+const done = { finish_reason: "stop", citation_count: 1, attachment_count: 0, session_id: 12, message_id: 32 };
 
 afterEach(() => { global.fetch = originalFetch; });
 after(() => { rmSync(testDirectory, { recursive: true, force: true }); });
@@ -101,7 +101,7 @@ test("treats EOF without done or error as an interruption after the received tex
   assert.deepEqual(events, [{ type: "delta", text: "部分回答" }]);
 });
 
-test("aborts after 30 seconds without an initial event", async t => {
+test("aborts after 120 seconds without an initial event", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let cancelled = false;
   global.fetch = async () => streamResponse("", { close: false, onCancel: () => { cancelled = true; } });
@@ -109,6 +109,9 @@ test("aborts after 30 seconds without an initial event", async t => {
   const rejection = assert.rejects(pending, err => err.code === "agent_timeout");
   await new Promise(resolve => setImmediate(resolve));
   t.mock.timers.tick(30_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cancelled, false);
+  t.mock.timers.tick(90_000);
   await rejection;
   assert.equal(cancelled, true);
 });
@@ -147,4 +150,37 @@ test("user cancellation releases the stream and keeps events already delivered",
   }, controller.signal), err => err.name === "AbortError");
   assert.equal(cancelled, true);
   assert.deepEqual(events, [{ type: "delta", text: "已生成" }]);
+});
+
+test("accepts a done event without attachment_count (older backend builds)", async () => {
+  const bareDone = { finish_reason: "stop", citation_count: 0, session_id: 12, message_id: 33 };
+  global.fetch = async () => streamResponse(sse("delta", { text: "你好" }) + sse("done", bareDone));
+  const events = [];
+  const result = await streamAgentChat(input, (event) => events.push(event));
+  assert.equal(result.attachment_count, 0);
+  assert.equal(events.at(-1).attachment_count, 0);
+});
+
+test("backfills attachment_count from trace events when done omits it", async () => {
+  const traceEvent = {
+    event_id: 9, action: "interaction", started_at: "2026-12-18T09:10:00.000Z", recording_id: 7,
+    camera_id: "shelf-cam-1", shelf_id: 3, levels: 3, media_url: null, offset_seconds: 10, thumbnail_url: null,
+  };
+  const trace = {
+    type: "parcel_lost_trace", parcel_no: "000a10c9f1c123", conclusion: "candidates_found",
+    anchor: { shelf_id: 3, levels: 3, pickup_code: "8-3-1024", inbound_at: "2026-12-18T09:00:00.000Z" },
+    window: { window_start: "2026-12-18T09:00:00.000Z", window_end: "2026-12-18T09:45:00.000Z", window_source: "derived", anchor_outbound_at: "2026-12-18T09:45:00.000Z" },
+    persons: [{
+      human_id: "person-1", event_count: 1, first_interacted_at: "2026-12-18T09:10:00.000Z",
+      last_interacted_at: "2026-12-18T09:10:00.000Z", icon_url: null, icon_source: "none", timeline: [traceEvent],
+    }],
+    unknown: null, note: "候选人仅供核查。",
+  };
+  const bareDone = { finish_reason: "stop", citation_count: 1, session_id: 12, message_id: 34 };
+  global.fetch = async () => streamResponse(
+    sse("delta", { text: "已找到候选人。" }) + sse("trace", { trace }) + sse("done", bareDone));
+  const events = [];
+  const result = await streamAgentChat(input, (event) => events.push(event));
+  assert.equal(result.attachment_count, 1);
+  assert.equal(events.at(-1).attachment_count, 1);
 });

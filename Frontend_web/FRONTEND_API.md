@@ -500,3 +500,18 @@ for (;;) {
 | Q-03 | `shelf_id`/`camera_id` 完整清单及场景坐标由谁提供 | 孪生静态配置、筛选下拉 | 后端只给去重编号；坐标由前端按量测填 6.3，本期先放示意值 |
 | Q-04 | 首页「今日」口径是否确为前端换算本地日界线 | `GET /home/summary` | 前端传 UTC 窗口，服务端不做时区换算；不传用 UTC 当日 |
 | Q-05 | Agent 单轮超时与工具调用轮数上限 | `POST /agent/chat` | 前端 30 秒无首包提示超时；工具轮数上限由后端自定，前端不依赖具体值 |
+
+## 10. H5 接线（wire-h5-real-data）
+
+H5 业务页面已按本文件契约接真实只读接口，默认不再使用内置 mock 数据（仅 `VITE_TRACE_MODE=mock` 时追溯页走离线演示）。机位按动作归类而非编号：`in`/`out` → 门口，`interaction` → 货架；同源 `/api/v1` 代理与媒体 Range 转发沿用现有部署方式。
+
+| 页面 | 接口 | 说明 |
+| --- | --- | --- |
+| 首页 `/` | `GET /home/summary` | 本地今日窗口计数（门口=`in_count+out_count`，货架=`interaction_count`）+ `recent_events`；双路预览由构建脚本生成 |
+| 机位 `/devices/door|shelf` | `GET /events`（门口双路游标合并 / 货架 `action=interaction`） | 嵌入孪生固定 `source=api`，`?event=<id>` 深链定位 |
+| 事件 `/events` | `GET /events` | 全部/门口/货架筛选，游标分页加载更多 |
+| 事件详情 `/events/{id}` | `GET /events/{id}` | 录像按 `offset_seconds` 定位、关键帧按 `frame_offset_seconds` 定位；`video_analysis` 只读展示（处理中自动刷新） |
+| 消息 `/messages` | `GET /events?limit=20` | 最新事件动态 |
+| 我的 `/profile` | `GET /person-profiles`、`GET /person-profiles/{human_id}` | 人物档案展开看最近事件；本地登录会话与其分区展示 |
+
+双机位预览片段由 `npm run prepare:previews`（含 `predev`/`prebuild` 钩子）从 `Backend/data/in.mp4`、`interaction.mp4` 转码为无音轨 H.264（`public/previews/door.mp4`、`shelf.mp4`，不入 Git）：优先本机 FFmpeg，缺失时用后端容器（`PREVIEW_FFMPEG_CONTAINER`，默认 `bayhack-backend`）的 FFmpeg。预览仅用于环境展示，不是事件证据；转码失败时页面显示占位且不阻断业务数据。

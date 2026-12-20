@@ -15,7 +15,7 @@ export default function App() {
     <>
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/devices/:cameraId" element={<DeviceDetailPage />} />
+        <Route path="/devices/:role" element={<DeviceDetailPage />} />
         <Route path="/events" element={<EventsPage />} />
         <Route path="/events/:eventId" element={<EventDetailPage />} />
         <Route path="/trace" element={<AssistantPage />} />

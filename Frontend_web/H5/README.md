@@ -60,3 +60,14 @@ src/
 - 演示模式的实时画面与关键帧使用 `LivePreview` / `EvidenceFrame` 程序化绘制。
 - 数字孪生页面在仓库根目录的 `3D_generation/`(说明见该目录的 README)。`twin3d.plugin.js` 在开发时把它托管在同源的 `/twin3d/`,构建时拷进 `dist/twin3d/`,所以开发和构建都需要仓库里有这个目录;页面自己经同源 `/api/v1` 读后端。
 - `src/pages/TwinPage.tsx` 是之前手搭的示意场景,已不挂路由。
+
+
+## 驿站监控数据接线（wire-h5-real-data）
+
+默认数据源是真实后端（同源 `/api/v1`，开发代理到 `VITE_API_BASE` 或 `127.0.0.1:18000`）；请求失败或无数据时按区域提示，不再回退内置样例。仅 `VITE_TRACE_MODE=mock` 时追溯页使用离线演示数据。
+
+- 机位固定两路：`/devices/door`（进出 `in`/`out`）、`/devices/shelf`（货架 `interaction`）。事件按动作归类，详情保留边缘上报的原始 `camera_id`。
+- 首页使用 `GET /home/summary`（浏览器本地今日窗口）与最近事件；事件列表使用游标分页（门口为 `in`/`out` 双路合并）；事件详情用后端给出的偏移定位录像与关键帧。
+- 双机位预览：`predev`/`prebuild` 自动运行 `scripts/prepare-previews.mjs`，把 `Backend/data/in.mp4`、`interaction.mp4` 转为无音轨 H.264（`public/previews/door.mp4`、`shelf.mp4`，不入 Git、`npm run prepare:previews` 可手动重跑）。优先本机 FFmpeg，缺失时回退后端容器 FFmpeg（`PREVIEW_FFMPEG_CONTAINER`，默认 `bayhack-backend`）。预览仅是环境画面，不是事件证据。
+- 嵌入孪生固定读取后端数据（`source=api`），后端无数据时显示空状态，不回退演示回放。
+- 数据层在 `src/api/monitor.ts`；接口细节见 [FRONTEND_API.md](../FRONTEND_API.md) 第 10 节。

@@ -8,7 +8,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:agent": "node --test tests/agentStream.test.cjs"
+    "test:agent": "node --test tests/agentStream.test.cjs",
+    "predev": "node scripts/prepare-previews.mjs",
+    "prebuild": "node scripts/prepare-previews.mjs",
+    "prepare:previews": "node scripts/prepare-previews.mjs",
+    "test": "node --test tests/agentStream.test.cjs tests/monitor.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

@@ -3,3 +3,6 @@ dist/
 .DS_Store
 *.local
 .tmp-video/
+
+# 生成的双机位预览(由 scripts/prepare-previews.mjs 生成,不入 Git)
+public/previews/

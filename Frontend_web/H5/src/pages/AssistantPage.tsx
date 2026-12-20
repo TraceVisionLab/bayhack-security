@@ -17,7 +17,8 @@ import { EvidenceFrame } from "../components/EvidenceFrame";
 import { EmptyState, IconButton, Sheet, Skeleton, Tag } from "../components/ui";
 import { SOURCE_LABEL, errorMessage, eventTypeLabel, isAbort, offsetLabel, rangeLabel, timeLabel } from "../format";
 import { useLoad } from "../hooks";
-import { cameraName, useStation } from "../station";
+import { cameraName } from "../station";
+import { mockCameras, mockRecordings } from "../api/mock";
 import AgentPage from "./AgentPage";
 
 const PROMPTS = [
@@ -141,7 +142,6 @@ export default function AssistantPage() {
 
 function DemoAssistantPage() {
   const navigate = useNavigate();
-  const { station } = useStation();
   const [conversationId, setConversationId] = useState(() => newId("conv"));
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
@@ -167,7 +167,15 @@ function DemoAssistantPage() {
     bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [turnCount, lastStatus]);
 
-  const data = station.data;
+  const station = { error: null as unknown };
+  const data = useMemo(() => {
+    const recordings = mockRecordings.filter((r) => r.publication_status === "published");
+    const recordingsByCamera = new Map<string, typeof recordings>();
+    for (const rec of recordings) {
+      recordingsByCamera.set(rec.camera_id, [...(recordingsByCamera.get(rec.camera_id) ?? []), rec]);
+    }
+    return { groups: [] as unknown[], cameras: mockCameras, recordings, recordingsByCamera };
+  }, []);
   const recordings = data?.recordings ?? [];
   const recording = recordings.find((r) => r.recording_id === recordingId) ?? recordings[0];
   const camera = recording ? data?.cameras.find((c) => c.camera_id === recording.camera_id) : undefined;
@@ -358,7 +366,7 @@ function DemoAssistantPage() {
         {data && recordings.length > 0 && (
           <div className="chip-row" aria-label="查询范围">
             <button type="button" className="chip" onClick={() => setOverlay("recording")}>
-              <Film size={13} aria-hidden />{recording ? cameraName(data, recording.camera_id) : "录像"}
+              <Film size={13} aria-hidden />{recording ? cameraName(data.cameras, recording.camera_id) : "录像"}
             </button>
             <button type="button" className="chip" disabled={!recording} onClick={() => setOverlay("zone")}>
               <MapPin size={13} aria-hidden />{zone?.name ?? zone?.zone_id ?? "区域"}
@@ -391,7 +399,7 @@ function DemoAssistantPage() {
               <button key={item.recording_id} type="button"
                 className={"option option--stacked" + (item.recording_id === recording?.recording_id ? " is-selected" : "")}
                 onClick={() => { setRecordingId(item.recording_id); setZoneId(null); setOverlay(null); }}>
-                <span>{cameraName(data, item.camera_id)} · {offsetLabel(item.duration_ms)}</span>
+                <span>{cameraName(data.cameras, item.camera_id)} · {offsetLabel(item.duration_ms)}</span>
                 <span className="tag-row">
                   {SOURCE_LABEL[item.source_mode] && <Tag tone="blue">{SOURCE_LABEL[item.source_mode]}</Tag>}
                   <span className="muted">入库 {timeLabel(item.created_at)}</span>
