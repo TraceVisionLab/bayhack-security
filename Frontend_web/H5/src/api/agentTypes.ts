@@ -155,6 +155,13 @@ export interface AgentFrame {
 }
 
 export interface AgentEventDetail {
+  video_analysis: {
+    status: "pending" | "running" | "completed" | "failed";
+    description: string | null;
+    interaction_review: { verdict: string } | null;
+    error_code: string | null;
+    finished_at: string | null;
+  } | null;
   event: AgentEvent;
   recording: AgentRecording;
   frames: AgentFrame[];

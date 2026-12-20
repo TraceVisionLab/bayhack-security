@@ -416,7 +416,7 @@ p { margin: 0; }
 
 /* live preview — the footage stays a dark "monitor window" inside porcelain UI */
 .live-preview { position: relative; overflow: hidden; background: #101623; }
-.live-preview canvas { display: block; width: 100%; height: 100%; }
+.live-preview video { object-fit: contain; display: block; width: 100%; height: 100%; }
 .live-preview__rec {
   position: absolute; top: 10px; right: 12px; display: inline-flex; align-items: center; gap: 6px;
   font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #ffb3b3;
@@ -1239,3 +1239,51 @@ body { color: var(--ink); }
   .frame-slot > * { opacity: 1; transform: none; }
   .frame-slot::before { opacity: 0; }
 }
+
+/* Single station and its two portrait feeds */
+.station-heading, .station-title, .station-row, .preview-tile a, .station-title a {
+  display: flex; align-items: center; gap: 10px;
+}
+.station-heading { padding: 12px 2px 3px; }
+.station-heading > div, .station-title h2, .station-row__text { flex: 1; min-width: 0; }
+.station-heading h1 { margin: 3px 0 0; font-size: 24px; }
+.station-heading small { color: var(--blue); font-weight: 700; letter-spacing: .04em; }
+.station-summary {
+  display: grid; grid-template-columns: repeat(3, 1fr); padding: 17px 0; border-radius: var(--radius);
+  background: linear-gradient(120deg, #1149af, #1872e6); box-shadow: 0 8px 20px #0d4fb423;
+}
+.station-summary a { display: grid; text-align: center; gap: 4px; color: white; text-decoration: none; }
+.station-summary a + a { border-left: 1px solid #ffffff40; }
+.station-summary small { font-size: 13px; color: #e3efff; }
+.station-summary strong { font-size: 25px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.live-preview { aspect-ratio: 9 / 16; }
+.live-preview__rec { border-radius: 6px; padding: 4px 7px; background: #101623ad; color: white; }
+.live-preview__offline { z-index: 2; width: 100%; height: 100%; }
+.preview-tile { position: relative; min-width: 0; box-shadow: var(--shadow-card); }
+.preview-tile a { color: var(--ink); text-decoration: none; justify-content: space-between; padding: 10px 12px; font-weight: 700; }
+.preview-tile a::after { content: ""; position: absolute; inset: 0; }
+.station-title h2 { margin: 0; font-size: 17px; }
+.station-title a { color: var(--blue); font-size: 13px; text-decoration: none; gap: 3px; }
+.station-list.card { padding: 0 12px; overflow: hidden; }
+.station-row { width: 100%; color: var(--ink); text-decoration: none; padding: 14px 0; text-align: left; font-size: 14px; }
+.station-row + .station-row { border-top: 1px solid var(--line); }
+.station-row__text { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.station-row small, .station-row > svg { font-size: 12px; color: var(--silver-dim); }
+.action-mark { display: grid; place-items: center; flex: 0 0 35px; height: 35px; background: var(--blue-soft); color: var(--blue); border-radius: 12px; }
+.action-mark--in { background: #e4f8ef; color: #078a60; }
+.action-mark--out { background: #fff3df; color: #ad6500; }
+.station-filters { grid-template-columns: repeat(5, 1fr); }
+.station-filters button { padding-inline: 2px; }
+.station-player .live-preview { margin: auto; max-height: 62dvh; }
+.station-player:fullscreen .live-preview { height: 100%; width: 100%; max-height: none; }
+.station-player > .icon-btn { position: absolute; bottom: 10px; right: 10px; background: #0a142a99; color: white; }
+a.btn { text-decoration: none; }
+.card.station-row { padding-inline: 14px; }
+.person-cover { width: 50px; height: 56px; object-fit: cover; border-radius: 10px; background: var(--bg-2); display: grid; place-items: center; flex: none; }
+.station-recording, .station-frame img { display: block; width: 100%; max-height: 52dvh; border-radius: 12px; object-fit: contain; background: #101623; }
+.station-frames { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+.station-frames button { display: grid; align-items: center; gap: 5px; min-width: 80px; font-size: 12px; }
+.station-frames img { width: 80px; height: 110px; object-fit: cover; border-radius: 9px; }
+.frame-title, .station-analysis p { margin-top: 14px; }
+.station-analysis p { font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.station-analysis .tag + .tag { margin-left: 8px; }

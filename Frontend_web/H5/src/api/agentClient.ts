@@ -8,7 +8,7 @@ export function requireAgentId(id: number): number {
   return id;
 }
 
-async function requestJson<T>(path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
+export async function requestJson<T>(path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
   const response = await requestResponse(path, { body, signal });
   try {
     return (await response.json()) as T;

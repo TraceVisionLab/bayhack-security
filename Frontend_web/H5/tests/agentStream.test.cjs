@@ -12,7 +12,7 @@ buildSync({
     contents: 'export { streamAgentChat } from "../src/api/agentStream"; export { ApiError } from "../src/api/errors";',
     resolveDir: __dirname,
   },
-  bundle: true, platform: "node", format: "cjs", outfile: bundle,
+  define: { "import.meta.env": "{}" }, bundle: true, platform: "node", format: "cjs", outfile: bundle,
 });
 const { streamAgentChat, ApiError } = require(bundle);
 const originalFetch = global.fetch;
@@ -22,7 +22,7 @@ const citation = {
   event_id: 9, recording_id: 7, action_detail_id: 31, human_id: "person-1", action: "interaction",
   started_at: "2026-12-18T09:10:00.000Z", shelf_id: 3, levels: 3, frame_index: 1, captured_at: null,
 };
-const done = { finish_reason: "stop", citation_count: 1, session_id: 12, message_id: 32 };
+const done = { finish_reason: "stop", citation_count: 1, attachment_count: 0, session_id: 12, message_id: 32 };
 
 afterEach(() => { global.fetch = originalFetch; });
 after(() => { rmSync(testDirectory, { recursive: true, force: true }); });
@@ -88,6 +88,7 @@ test("rejects an invalid response, malformed event or done for a different sessi
     () => streamResponse(sse("citation", { citation: { ...citation, shelf_id: "3" } }) + sse("done", done)),
     () => streamResponse(sse("citation", { citation: { ...citation, levels: 21 } }) + sse("done", done)),
     () => streamResponse(sse("done", { ...done, session_id: 13 })),
+    () => streamResponse(sse("done", { ...done, attachment_count: undefined })),
   ]) {
     global.fetch = async () => makeResponse();
     await assert.rejects(streamAgentChat(input, () => assert.fail("unexpected event")), err => err.code === "invalid_response");

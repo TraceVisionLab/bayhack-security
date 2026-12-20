@@ -4,15 +4,8 @@ import type {
   Message, Page, Plan, Query, Recording, Review, Run, User,
 } from "./types";
 
-// ---------------------------------------------------------------------------
-// Service configuration & mode switch.
-//
-// Default: "mock" — every call below is served by ./mock.ts, no network.
-// Set mode to "real" (Profile → 服务设置) once the backend is ready; calls
-// then go to same-origin /api/v1 with the stored Bearer token. The REST
-// paths mirror the reference backend contract (docs/api/openapi.json).
-// ---------------------------------------------------------------------------
-
+// Only the explicitly enabled offline trace demo uses the legacy mock API.
+// Station screens always use requestResponse, even with stale local preferences.
 export type ServiceMode = "mock" | "real";
 
 export interface ServiceConfig {
@@ -22,7 +15,11 @@ export interface ServiceConfig {
 }
 
 const STORAGE_KEY = "bayhack.service";
-const DEFAULT_CONFIG: ServiceConfig = { mode: "mock", baseUrl: "/api/v1", bearer: "" };
+const DEFAULT_CONFIG: ServiceConfig = {
+  mode: import.meta.env?.VITE_TRACE_MODE === "mock" ? "mock" : "real",
+  baseUrl: "/api/v1",
+  bearer: "",
+};
 
 let current: ServiceConfig = readStore();
 const listeners = new Set<() => void>();
@@ -33,7 +30,7 @@ function readStore(): ServiceConfig {
     if (!raw) return { ...DEFAULT_CONFIG };
     const value = JSON.parse(raw) as Partial<ServiceConfig>;
     return {
-      mode: value.mode === "real" ? "real" : "mock",
+      mode: DEFAULT_CONFIG.mode,
       baseUrl: typeof value.baseUrl === "string" && value.baseUrl ? value.baseUrl : "/api/v1",
       bearer: typeof value.bearer === "string" ? value.bearer : "",
     };

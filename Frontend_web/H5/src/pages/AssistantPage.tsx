@@ -17,7 +17,7 @@ import { EvidenceFrame } from "../components/EvidenceFrame";
 import { EmptyState, IconButton, Sheet, Skeleton, Tag } from "../components/ui";
 import { SOURCE_LABEL, errorMessage, eventTypeLabel, isAbort, offsetLabel, rangeLabel, timeLabel } from "../format";
 import { useLoad } from "../hooks";
-import { cameraName, useStation } from "../station";
+import { cameraName, useStation, StationProvider } from "../station";
 import AgentPage from "./AgentPage";
 
 const PROMPTS = [
@@ -136,7 +136,7 @@ function useCountUp(target: number, durationMs = 600, animate = true): number {
 }
 
 export default function AssistantPage() {
-  return import.meta.env.VITE_TRACE_MODE === "mock" ? <DemoAssistantPage /> : <AgentPage />;
+  return import.meta.env.VITE_TRACE_MODE === "mock" ? <StationProvider><DemoAssistantPage /></StationProvider> : <AgentPage />;
 }
 
 function DemoAssistantPage() {

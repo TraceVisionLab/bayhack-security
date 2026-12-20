@@ -25,12 +25,12 @@
 
 | 方法 + 路径 | 用途 | 调用页面 |
 | --- | --- | --- |
-| `GET /events` | 事件列表（筛选 + 游标分页） | 首页、事件列表、实时预览降级 |
+| `GET /events` | 事件列表（筛选 + 游标分页） | 首页、事件列表 |
 | `GET /events/{event_id}` | 事件、录像、关键帧、人物封面可用性与可空的视频分析 | 事件详情、孪生深链、AI 追溯证据卡 |
 | `GET /person-profiles` | 人物列表（不含特征向量） | 首页人物区、我的 |
 | `GET /person-profiles/{human_id}` | 人物详情：档案 + 最近事件派生信息 | 事件详情人物入口、AI 追溯 |
 | `GET /home/summary` | 首页汇总：计数聚合 + 最近事件 | 首页 |
-| `GET /recordings/{recording_id}/media` | 录像播放（支持 Range） | 事件详情、实时预览降级、证据卡跳转 |
+| `GET /recordings/{recording_id}/media` | 录像播放（支持 Range） | 事件详情、证据卡跳转 |
 | `GET /events/{event_id}/action-details/{action_detail_id}/media` | 关键帧图片 | 事件详情、AI 追溯证据卡 |
 | `GET /person-profiles/{human_id}/cover/media` | 人物封面图片 | 事件详情、孪生、人物列表 |
 | `POST /agent/chat` | Agent 对话（SSE 流式） | AI 追溯 |
@@ -228,8 +228,8 @@
 定位公式：`offset_seconds = (events.started_at − recordings.started_at) / 1000`——详情已返回该计算值，前端在 `loadedmetadata` 后 `video.currentTime = offset_seconds` 并播放。边界：任一时间为 null 时 `offset_seconds=null`，不 seek、从头播放并标注「事件时间未知」；结果为负钳制为 0，超过视频时长钳制为 `duration − 1` 秒。
 ### 4.2 关键帧与封面图片
 `GET /events/{event_id}/action-details/{action_detail_id}/media` 与 `GET /person-profiles/{human_id}/cover/media`：成功 200 返回图片字节，`Content-Type` 为解码结果类型（PNG/JPEG），`Cache-Control: private, max-age=300`。`action_detail_id` 不属于该事件、人物不存在返回 404 `not_found`；行存在但图片不可用返回 404 `media_missing`。占位规则：`*_available=false` 时不发请求，显示灰底占位加「暂无关键帧」/「暂无封面」；收到 404 同样占位置灰、不重试不弹窗；`captured_at` 为 null 时帧上只显示「第 N 帧」。
-### 4.3 没有实时直播：实时预览页面的降级方案
-四张表没有任何直播流字段，后端不提供实时预览流接口。降级实现：① 页面主体改为最新录像回放——调 `GET /events?camera_id=` 取该机位最近一条事件，用其 `recording_id` 播放并 seek 到 `offset_seconds`，无事件时显示「暂无录像」；② 下方展示该事件 5 张关键帧或最近事件列表，点进事件详情；③ 每 15 秒轮询 `GET /events?camera_id=...&limit=1`，最新 `id` 变化时提示「有新录像」但不自动切换、不打断正在播放的视频；④ 新鲜度只显示最近事件时间（`started_at`），距今超过 30 分钟加注「暂无近期事件」并置灰边框，不显示任何在线/信号/连接状态。真正直播需另行评审新增流与状态存储，本期不设计、不预留字段。
+### 4.3 H5 双机位预览
+首页与设备详情按实时监控样式展示门口和货架，分别使用 `Backend/data/in.mp4` 与 `Backend/data/interaction.mp4` 的静音循环副本。预览不依赖事件数量，不显示循环提示或进度条。事件核查与孪生仅使用实际关联媒体。
 
 ## 5. Agent 对话接口
 ### 5.1 无状态流式对话 `POST /agent/chat`
@@ -363,26 +363,27 @@ export const CAMERA_LAYOUT: Record<string, { position: [number, number, number];
 头部显示「数据更新于」+ `data_updated_at` 本地时刻（null 时「暂无事件数据」）。置灰只看轮询本身：连续两次请求失败或距上次成功超过 15 秒，加灰遮罩并注明「数据拉取中断，显示可能不是最新」，恢复后自动去掉；最近事件久远只影响文案「暂无近期事件」，绝不写成任何设备或连接状态。
 
 ## 7. 页面对照表
-### 7.1 九个页面与接口对应
+### 7.1 当前 H5 联调
+以下路径均相对 `/api/v1`。单场景固定两个机位，门口合并 `in`、`out` 的独立游标流，货架查 `interaction`，统一按事件编号降序展示。保留原始 `camera_id`，机位归类只看动作。
+
 | 页面 | 使用接口 | 说明 |
 | --- | --- | --- |
-| 首页 | `GET /home/summary`、`GET /events`、`GET /twin/snapshot` | 计数用汇总；不展示任何设备状态 |
-| 事件列表 | `GET /events` | 筛选按 3.1；货架层来自关联字段 |
-| 事件详情 | `GET /events/{event_id}` + 录像/关键帧/封面 media | seek 用 `offset_seconds`；无核查保存（见 7.2） |
-| AI 追溯 | `POST /agent/chat`、`GET /events/{event_id}` | 无状态全量历史；引用渲染见 5.4 |
-| 3D 孪生 | `GET /twin/snapshot`、`GET /twin/events`、事件详情（深链） | 轮询驱动；坐标全为前端配置 |
-| 实时预览 | `GET /events` + 最新录像/关键帧 media（降级） | 无直播流；15 秒轮询最近事件（4.3） |
-| 设备详情 | `GET /events?camera_id=`、`twin/snapshot` 的 `cameras` | 只展示该编号事件与最近时间，无设备字段 |
-| 消息 | `GET /events` | 以事件列表充当消息流（7.2） |
-| 我的 | `GET /person-profiles`、`GET /person-profiles/{human_id}` | 人物与档案；服务设置走前端本地存储 |
+| 首页 | `GET /home/summary` | 本地今日零点到次日零点转 UTC，左闭右开。最近事件不限窗口 |
+| 事件列表、消息 | `GET /events` | 游标分页，消息显示最近事件 |
+| 事件详情 | `GET /events/{event_id}` 和关联媒体 | 依据偏移定位，缺失时提示 |
+| AI 追溯 | `/agent/sessions` 及其消息、对话接口 | 服务端保存会话，引用使用真实事件 |
+| 设备详情和嵌入式 3D 孪生 | `GET /events`、`GET /events/{event_id}` | 按动作筛选和事件定位，使用现有事件接口。第 6 节的孪生专用接口尚未提供 |
+| 首页和设备预览 | 两路预览资源 | 见 4.3 |
+| 我的 | `GET /person-profiles`、`GET /person-profiles/{human_id}` | 人物档案与本地账户分开 |
+
 ### 7.2 不支持功能与降级显示（mock 有、本设计不支持）
 | 不支持功能 | 降级显示 |
 | --- | --- |
 | 告警推送、等级、未读标记、离线汇总 | 「消息」页改用最近事件列表（动作+时间+货架层），标题「最近事件」，不显示等级与未读数 |
 | 人工核查保存、确认/排除结论、审核记录列表与搜索 | 事件详情只读展示事件与关键帧；核查区隐藏，或置灰并注明「本期不支持保存」，备注不发请求 |
 | 计划确认步骤 | 会话持久化与历史会话列表已由 5.1.1 提供（服务端为真源）；计划卡仍不支持，提问后直接流式作答 |
-| 设备在线/离线、信号、固件、存储容量、分组 | 只列编号（事件去重）与最近事件时间，不显示任何状态徽标 |
-| 云台、语音对讲、抓拍指令、直播预览 | 只保留录像回放与事件列表，预览用最新录像代替，控制按钮不渲染 |
+| 设备在线/离线、信号、固件、存储容量、分组 | 固定两个机位，隐藏设备状态 |
+| 云台、语音对讲、抓拍指令、直播预览 | 见 4.3，隐藏不支持的设备控制 |
 | 丢失追踪责任结论、连续轨迹定位 | 视频分析仅供回放核查，不参与候选排序，不证明取走包裹，不认定责任 |
 
 ## 8. TypeScript 类型与调用示例

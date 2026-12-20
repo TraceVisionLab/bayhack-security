@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ArrowUp, CalendarClock, ChevronLeft, Home, ScanSearch, Settings2, TriangleAlert, X } from "lucide-react";
 import { errorMessage } from "../format";
@@ -84,6 +84,9 @@ export function ScrollToTop() {
   const [visible, setVisible] = useState(false);
   const [composerH, setComposerH] = useState(0);
   const { pathname } = useLocation();
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [pathname]);
   useEffect(() => {
     const container = document.querySelector<HTMLElement>(".trace__body");
     const getScrollTop = () => container ? container.scrollTop : window.scrollY;

@@ -16,7 +16,15 @@ let data = await loadData({ source: wantSource, eventId: query.get('event') });
 let { sessions, feeds, presences, switches } = data;
 
 const view = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+function createRenderer() {
+  try {
+    return new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  } catch (error) {
+    if (window.self !== window.top) window.parent.postMessage({ type: 'twin:error', reason: 'webgl' }, location.origin);
+    throw error;
+  }
+}
+const renderer = createRenderer();
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2092,6 +2100,9 @@ function renderSource() {
   if (down) text = '拉取中断';
   else if (data.mode === 'api') text = live.length || anon.length ? `${data.seeded ? '回放上报 · ' : ''}更新于 ${clockOf(checkedAt)}` : '还没有事件';
   else if (wantSource !== 'replay' && data.note) text = `${data.note}，用的是回放`;
+  if (down && query.get('embed') === 'card' && window.self !== window.top) {
+    window.parent.postMessage({ type: 'twin:error', reason: 'api' }, location.origin);
+  }
   $('src-note').textContent = text;
   $('src-note').classList.toggle('bad', down);
   $('src-new').hidden = fresh == null;

@@ -18,7 +18,7 @@
   #view { position: fixed; left: 0; right: 0; top: 0; bottom: var(--tl, 190px); }
   /* 卡片模式（html.card）：自带时间线隐藏，画面撑满 iframe；时刻由外层页面通过 postMessage 传进来 */
   html.card { --tl: 0px; }
-  html.card #timeline { display: none; }
+  html.card #timeline, html.card #source { display: none; }
 
   /* 场景里的文字标签 */
   .labels { position: absolute; inset: 0; pointer-events: none; }
