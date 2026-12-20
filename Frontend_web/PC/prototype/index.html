@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TraceScope Vision · 产品介绍页原型 v2 · 视觉深化</title>
+<style>
+  :root{
+    /* 深海军蓝体系（源自硬件设计图背景） */
+    --navy-950:#060c18;
+    --navy-900:#0a1428;
+    --navy-850:#0e1c35;
+    --navy-800:#12243f;
+    --navy-700:#1b3358;
+    --navy-600:#274570;
+    /* 中性纸面（浅色章节） */
+    --paper:#fafaf9;
+    --paper-2:#f2f2f0;
+    --ink:#14181f;
+    --ink-2:#565c66;
+    --ink-3:#8a9099;
+    --line:#e4e4e0;
+    /* 品牌色：蓝用于 logo/标识；橙为唯一 UI 强调色 */
+    --brand-blue:#2f6bff;
+    --accent:#f97316;       /* 硬件橙 · 唯一强调色 */
+    --accent-soft:#fff2e8;
+    --radius:12px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--paper);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.6;-webkit-font-smoothing:antialiased;
+  }
+  .proto-bar{
+    position:fixed;top:0;left:0;right:0;height:46px;background:#050a14;color:#e9e9e9;
+    display:flex;align-items:center;justify-content:space-between;padding:0 22px;z-index:200;
+    font-size:12.5px;letter-spacing:.02em;
+  }
+  .proto-bar .tag{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:#fff}
+  .proto-bar .tag i{width:7px;height:7px;background:var(--accent);border-radius:50%;display:inline-block}
+  .proto-bar .nav a{color:#9aa3b0;text-decoration:none;margin-left:16px;font-size:12px}
+  .proto-bar .nav a:hover{color:#fff}
+  .proto-bar .hint{color:#6b7480}
+  body{padding-top:46px}
+
+  .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+  section{position:relative;border-bottom:1px solid var(--line)}
+  .sec-tag{
+    position:absolute;top:26px;left:0;z-index:5;
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--ink);background:#fff;border:1px solid var(--ink);border-radius:4px;padding:5px 9px;
+  }
+  .sec-tag .n{color:#fff;background:var(--ink);border-radius:2px;padding:0 5px}
+  .sec-tag.on-dark{background:transparent;color:#e8ecf2;border-color:#5c6878}
+  .sec-tag.on-dark .n{background:var(--accent);color:#fff}
+  .note{
+    display:inline-block;margin-top:14px;font-size:11.5px;color:var(--ink-3);
+    border-left:2px solid var(--ink-3);padding-left:10px;line-height:1.55;
+  }
+  .note.on-dark{color:#8e9aab;border-color:#5c6878}
+
+  /* ---------- HERO ---------- */
+  .hero{
+    min-height:92vh;background:var(--navy-950);color:#fff;
+    background-image:
+      radial-gradient(ellipse 60% 50% at 78% 40%,rgba(47,107,255,.18),transparent 70%),
+      radial-gradient(ellipse 40% 40% at 10% 90%,rgba(249,115,22,.07),transparent 70%);
+    padding:100px 0 70px;
+  }
+  .hero .kicker{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:#7f8ca0;font-weight:600}
+  .hero h1{font-size:clamp(42px,6.4vw,84px);line-height:1.05;letter-spacing:-.045em;font-weight:750;margin:20px 0 8px;color:#fff}
+  .hero h1 .thin{font-weight:400;color:#aab4c2}
+  .hero .tagline{font-size:clamp(17px,2vw,22px);color:#b6c0cf;margin-top:10px;max-width:660px}
+  .hero .en{font-size:13px;color:#79869a;letter-spacing:.06em;margin-top:8px}
+  .hero .cta{display:flex;gap:12px;margin-top:34px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;text-decoration:none;
+    padding:12px 20px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;transition:.15s}
+  .btn.ghost{background:transparent;color:#fff;border-color:#48556a}
+  .btn:hover{transform:translateY(-1px)}
+  .hero-visual{margin-top:52px;border:1px solid #23324a;border-radius:var(--radius);overflow:hidden;
+    background:var(--navy-900);position:relative;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+  .hero-visual img{display:block;width:100%;height:auto}
+  .ph-badge{position:absolute;bottom:14px;right:16px;font-size:11px;color:#cbd4e0;background:rgba(6,12,24,.85);
+    border:1px solid #33445f;border-radius:4px;padding:5px 9px}
+
+  /* ---------- 通用 ---------- */
+  .sec{padding:96px 0}
+  .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+  h2{font-size:clamp(28px,4vw,48px);letter-spacing:-.03em;line-height:1.14;font-weight:720;margin:12px 0 14px}
+  .lead{font-size:16px;color:var(--ink-2);max-width:700px}
+
+  /* ---------- 故事链 ---------- */
+  .story-chain{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:40px}
+  @media(max-width:900px){.story-chain{grid-template-columns:repeat(2,1fr)}}
+  .beat{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px 16px;min-height:150px}
+  .beat .idx{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+  .beat h4{font-size:16px;margin:12px 0 8px;font-weight:700}
+  .beat p{font-size:12.5px;color:var(--ink-2);line-height:1.55}
+  .beat.active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+  .beat.active .idx{color:var(--accent);font-weight:700}
+
+  /* ---------- 问题→方案 ---------- */
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:36px}
+  @media(max-width:760px){.split{grid-template-columns:1fr}}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:26px}
+  .card.dark{background:var(--navy-900);color:#f2f5f9;border-color:var(--navy-900)}
+  .card .lbl{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.6;font-weight:600}
+  .card h3{font-size:22px;margin:12px 0 12px;letter-spacing:-.01em}
+  .card p{font-size:14px;color:var(--ink-2)}
+  .card.dark p{color:#aeb9c8}
+  .card ul{list-style:none;margin-top:16px}
+  .card li{font-size:13.5px;padding:9px 0;border-top:1px solid var(--line);color:var(--ink-2)}
+  .card.dark li{border-color:#243450;color:#c3cedb}
+  .card li b{color:var(--ink);font-weight:650}
+  .card.dark li b{color:var(--accent)}
+
+  /* ---------- 硬件产品：拆解交互 ---------- */
+  .hardware{background:var(--navy-950);color:#fff;
+    background-image:radial-gradient(ellipse 70% 60% at 50% 20%,rgba(47,107,255,.10),transparent 70%);}
+  .hardware .eyebrow,.hardware .lead{color:#8e9aab}
+  .hardware h2{color:#fff}
+  .hw-teardown{margin-top:38px}
+  .hw-bar{display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap;margin-bottom:16px}
+  .hw-versions{display:flex;gap:8px}
+  .hw-ver{font-family:inherit;font-size:12.5px;color:#b8c3d3;background:transparent;border:1px solid #31415c;
+    border-radius:999px;padding:7px 15px;cursor:pointer;transition:background .2s,border-color .2s,color .2s}
+  .hw-ver:hover{border-color:#5a6c8c;color:#fff}
+  .hw-ver.is-on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .hw-parts{display:flex;gap:8px;flex-wrap:wrap}
+  .hw-part{display:inline-flex;align-items:center;gap:7px;font-family:inherit;font-size:12.5px;color:#b8c3d3;
+    background:transparent;border:1px solid #23324a;border-radius:6px;padding:6px 11px 6px 7px;cursor:pointer;
+    transition:border-color .2s,color .2s}
+  .hw-part i{font-style:normal;font-size:10.5px;font-weight:700;color:#8e9aab;border:1px solid #31415c;
+    border-radius:3px;padding:1px 4px;font-variant-numeric:tabular-nums;
+    transition:background .2s,border-color .2s,color .2s}
+  .hw-part:hover,.hw-part.is-hover{border-color:#5a6c8c;color:#fff}
+  .hw-part.is-on{border-color:var(--accent);color:#fff}
+  .hw-part.is-on i{background:var(--accent);border-color:var(--accent);color:#fff}
+  .hw-ver:focus-visible,.hw-part:focus-visible,.hw-hot:focus-visible,.hw-callout button:focus-visible{
+    outline:2px solid var(--accent);outline-offset:2px}
+  .hw-view{position:relative}
+  .hw-stage{position:relative;overflow:hidden;border:1px solid #23324a;border-radius:var(--radius);
+    background:var(--navy-900);perspective:1400px;cursor:default}
+  .hw-stage.is-focused{cursor:zoom-out}
+  .hw-plane{position:relative;width:100%;aspect-ratio:1344/756;transform-style:preserve-3d;
+    transition:transform var(--hw-dur,0s) cubic-bezier(.22,.61,.36,1);will-change:transform}
+  .hw-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;
+    transition:opacity .4s ease;pointer-events:none;user-select:none;-webkit-user-drag:none}
+  .hw-img.is-on{opacity:1}
+  .hw-dim{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .45s ease;
+    background:radial-gradient(circle at var(--fx,50%) var(--fy,50%),rgba(6,12,24,0) 0,rgba(6,12,24,0) var(--r1,120px),rgba(6,12,24,.82) var(--r2,300px))}
+  .hw-stage.is-focused .hw-dim{opacity:1}
+  .hw-hots{position:absolute;inset:0;transform-style:preserve-3d;pointer-events:none}
+  .hw-hot{position:absolute;left:var(--x);top:var(--y);width:34px;height:34px;margin:-17px 0 0 -17px;padding:0;
+    border-radius:50%;border:1px solid rgba(255,255,255,.6);background:rgba(6,12,24,.78);color:#fff;
+    font-family:inherit;font-size:12px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;
+    display:grid;place-items:center;cursor:pointer;pointer-events:auto;
+    transform:translateZ(36px) scale(calc(1 / var(--k,1)));transition:background .2s,border-color .2s}
+  .hw-hot::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:1px solid rgba(249,115,22,.55);
+    animation:hw-pulse 2.4s ease-out infinite}
+  .hw-hot:hover,.hw-hot.is-hover{border-color:var(--accent);background:rgba(6,12,24,.95)}
+  .hw-hot.is-on{background:var(--accent);border-color:var(--accent)}
+  @keyframes hw-pulse{0%{transform:scale(.72);opacity:.9}100%{transform:scale(1.25);opacity:0}}
+  .hw-callout{position:absolute;top:18px;width:min(330px,36%);max-height:calc(100% - 36px);overflow:auto;
+    background:rgba(10,20,40,.94);border:1px solid #31415c;border-radius:var(--radius);padding:18px 18px 14px;
+    color:#e8ecf2;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  .hw-callout.is-left{left:18px}
+  .hw-callout.is-right{right:18px}
+  .hw-callout[hidden]{display:none}
+  .hw-callout.is-open{animation:hw-rise .35s ease-out both}
+  .hw-callout__head{display:flex;align-items:flex-start;gap:12px}
+  .hw-callout__no{flex:none;font-size:12px;font-weight:700;color:#fff;background:var(--accent);border-radius:4px;
+    padding:4px 7px;font-variant-numeric:tabular-nums}
+  .hw-callout h3{font-size:19px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.25}
+  .hw-callout__en{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#7f8ca0;margin-top:2px}
+  .hw-callout__close{margin-left:auto;flex:none;width:28px;height:28px;border:1px solid #31415c;border-radius:6px;
+    background:transparent;color:#aeb9c8;font-size:16px;line-height:1;cursor:pointer}
+  .hw-callout__close:hover{color:#fff;border-color:#5a6c8c}
+  .hw-callout__role{margin-top:14px;font-size:14px;font-weight:600;color:#fff}
+  .hw-callout__points{list-style:none;margin-top:10px}
+  .hw-callout__points li{font-size:13px;line-height:1.6;color:#b8c3d3;padding:8px 0;border-top:1px solid #23324a}
+  .hw-callout__nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;
+    padding-top:12px;border-top:1px solid #23324a}
+  .hw-callout__nav button{font-family:inherit;font-size:12.5px;color:#c3cedb;background:transparent;
+    border:1px solid #31415c;border-radius:6px;padding:6px 11px;cursor:pointer}
+  .hw-callout__nav button:hover{color:#fff;border-color:#5a6c8c}
+  .hw-callout__pos{font-size:11.5px;color:#7f8ca0;font-variant-numeric:tabular-nums}
+  @keyframes hw-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  @media(max-width:820px){
+    .hw-bar{flex-direction:column;align-items:stretch;gap:12px}
+    .hw-parts{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+    .hw-part{flex:none}
+    .hw-callout{position:static;width:auto;max-height:none;margin-top:12px}
+    .hw-hot{width:36px;height:36px;margin:-18px 0 0 -18px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    .hw-plane,.hw-img,.hw-dim{transition:none}
+    .hw-hot::after{animation:none;opacity:0}
+    .hw-callout.is-open{animation:none}
+  }
+
+  /* ---------- Bento ---------- */
+  .bento{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(140px,auto);gap:14px;margin-top:38px}
+  @media(max-width:900px){.bento{grid-template-columns:repeat(2,1fr)}}
+  .tile{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:22px;display:flex;flex-direction:column;justify-content:space-between}
+  .tile.wide{grid-column:span 2}
+  .tile.dark{background:var(--navy-900);color:#fff;border-color:var(--navy-900)}
+  .tile .num{font-size:clamp(34px,4vw,54px);font-weight:750;letter-spacing:-.04em;line-height:1}
+  .tile .cap{font-size:13px;color:var(--ink-3);margin-top:6px}
+  .tile.dark .cap{color:#9eabbb}
+  .tile.dark .num{color:var(--accent)}
+  .tile h4{font-size:17px;font-weight:700}
+  .tile p{font-size:13px;color:var(--ink-2);margin-top:8px}
+  .tile.dark p{color:#b8c3d3}
+
+  /* ---------- 应用展示 ---------- */
+  .dark-sec{background:var(--navy-900);color:#f4f6f9}
+  .dark-sec .eyebrow,.dark-sec .lead{color:#8e9aab}
+  .dark-sec h2{color:#fff}
+  .phone-row{display:flex;gap:22px;margin-top:40px;overflow:hidden;padding-bottom:10px}
+  .phone{flex:0 0 250px;background:#fff;border:8px solid #0a1220;border-radius:30px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+  .phone img{width:100%;display:block}
+  .phone .cap{padding:10px 12px;font-size:12px;color:#333;border-top:1px solid #eee;background:#fff}
+  .frames{display:flex;gap:8px;margin-top:30px}
+  .frames span{height:3px;flex:1;background:#2c3c58;border-radius:2px}
+  .frames span.on{background:var(--accent)}
+
+  /* ---------- 场景 ---------- */
+  .scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:36px}
+  @media(max-width:900px){.scenes{grid-template-columns:repeat(2,1fr)}}
+  .scene{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:24px;min-height:170px}
+  .scene .ic{font-size:26px;margin-bottom:14px;color:var(--accent)}
+  .scene h4{font-size:17px;font-weight:700;margin-bottom:8px}
+  .scene p{font-size:13px;color:var(--ink-2)}
+
+  /* ---------- 愿景 ---------- */
+  .vision{text-align:center;padding:120px 0;background:var(--navy-950);color:#fff;
+    background-image:radial-gradient(ellipse 50% 40% at 50% 50%,rgba(249,115,22,.08),transparent 70%);}
+  .vision .big{font-size:clamp(30px,5vw,64px);letter-spacing:-.035em;font-weight:730;line-height:1.15;max-width:900px;margin:0 auto}
+  .vision .en{font-size:14px;color:#7f8ca0;letter-spacing:.1em;margin-top:24px}
+  .vision .rule{width:52px;height:2px;background:var(--accent);margin:30px auto}
+
+  /* ---------- 品牌资产 ---------- */
+  .brand-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:36px}
+  @media(max-width:760px){.brand-grid{grid-template-columns:1fr}}
+  .brand-box{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:20px;display:flex;align-items:center;justify-content:center;min-height:210px}
+  .brand-box img{max-width:92%;max-height:180px;object-fit:contain}
+  .brand-box.dark{background:var(--navy-950)}
+
+  /* ---------- 配色样板 ---------- */
+  .swatches{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+  .sw{width:120px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+  .sw .chip{height:56px}
+  .sw .lbl{padding:7px 9px;font-size:10.5px;color:var(--ink-2);line-height:1.4}
+  .sw .lbl b{display:block;color:var(--ink);font-size:11px}
+
+  footer{padding:44px 0 70px;color:var(--ink-3);font-size:12.5px;background:var(--paper)}
+  .legend{display:flex;gap:20px;flex-wrap:wrap;margin-top:16px}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .legend i{width:12px;height:12px;border-radius:2px;display:inline-block}
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="tag"><i></i> 原型 v2 · 视觉深化 · 深蓝体系 + 硬件设计图</div>
+  <div class="nav">
+    <a href="#s1">叙事</a><a href="#s2">问题</a><a href="#s3">硬件</a>
+    <a href="#s4">能力</a><a href="#s5">应用</a><a href="#s6">场景</a><a href="#s7">愿景</a><a href="#s8">品牌</a>
+  </div>
+  <div class="hint">配色已按硬件图深化 · 待确认</div>
+</div>
+
+<!-- 01 HERO -->
+<section class="hero"><div class="wrap">
+  <div class="sec-tag on-dark"><span class="n">01</span> HERO / 视觉深化</div>
+  <div class="kicker">TraceScope Vision · AI 视觉追溯平台</div>
+  <h1>让每一次寻找，<br><span class="thin">都不再大海捞针。</span></h1>
+  <p class="tagline">从一间校园驿站出发，让 AI 成为人与现实世界之间的智能视觉入口。</p>
+  <p class="en">Anything You Need to Find. Anywhere You Need to Look.</p>
+  <div class="cta">
+    <a class="btn" href="#s5">看它如何工作 →</a>
+    <a class="btn ghost" href="#s1">读我们的故事</a>
+  </div>
+  <div class="hero-visual">
+    <img src="assets/hw-hero.png" alt="品牌墙与智能摄像头硬件">
+    <span class="ph-badge">已替换：品牌墙 + 真实硬件图（来自新增素材）</span>
+  </div>
+  <p class="note on-dark">视觉深化点①：Hero 从纯 logo 升级为「品牌墙 + 硬件实拍」——左讲品牌、右展示产品，一屏建立品牌与品类的双重认知。深蓝底来自硬件图原背景，橙点缀成为全页强调色。</p>
+</div></section>
+
+<!-- 02 故事链 -->
+<section class="sec" id="s1"><div class="wrap">
+  <div class="sec-tag"><span class="n">02</span> STORY / 叙事主线</div>
+  <div class="eyebrow">Our Story</div>
+  <h2>从一件快递，到一个世界</h2>
+  <p class="lead">文档的六章叙事压缩成一条可滚动的故事链。每一拍只讲一件事，随滚动逐条点亮——这是全页的叙事骨架。</p>
+  <div class="story-chain">
+    <div class="beat active"><div class="idx">CH.01</div><h4>一个驿站</h4><p>快递丢了，人工翻监控几十分钟。摄像头明明记录了，为什么寻找这么难？</p></div>
+    <div class="beat"><div class="idx">CH.02</div><h4>整个物流</h4><p>从一个驿站到一个中转中心，让货物流转更高效可溯。</p></div>
+    <div class="beat"><div class="idx">CH.03</div><h4>走向城市</h4><p>商场、医院、园区——海量视频，缺一个简单的检索方式。</p></div>
+    <div class="beat"><div class="idx">CH.04</div><h4>公共安全</h4><p>合法授权下，让线索更快被发现，辅助而非取代专业判断。</p></div>
+    <div class="beat"><div class="idx">CH.05</div><h4>走进家庭</h4><p>「我的手机在哪？」——以前的答案是找妈妈，未来是问 AI。</p></div>
+    <div class="beat"><div class="idx">CH.06</div><h4>最终愿景</h4><p>让世界留下的每一份视觉记录，都有机会成为答案的线索。</p></div>
+  </div>
+  <p class="note">激活态强调色由黑改为橙（#F97316），与硬件产品呼应，使叙事链与产品视觉同源。</p>
+</div></section>
+
+<!-- 03 问题→方案 -->
+<section class="sec" id="s2" style="background:var(--paper-2)"><div class="wrap">
+  <div class="sec-tag"><span class="n">03</span> PROBLEM → SOLUTION</div>
+  <div class="eyebrow">The Shift</div>
+  <h2>过去，你需要知道摄像头在哪</h2>
+  <p class="lead">全页转折点：左右对照讲清产品存在的意义。右侧方案块改为深海军蓝，与「答案」的情绪分量匹配。</p>
+  <div class="split">
+    <div class="card">
+      <div class="lbl">Before / 过去</div>
+      <h3>人去找视频</h3>
+      <ul>
+        <li><b>定位</b>：先确认物品可能出现在哪个区域</li>
+        <li><b>调取</b>：找到对应摄像头与时间段</li>
+        <li><b>拖动</b>：反复拖动时间轴逐帧排查</li>
+        <li><b>拼凑</b>：跨多个摄像头还原路径</li>
+      </ul>
+    </div>
+    <div class="card dark">
+      <div class="lbl">After / 现在</div>
+      <h3>视频来找人</h3>
+      <ul>
+        <li><b>描述</b>：用一句话说出想找什么</li>
+        <li><b>理解</b>：AI 解析需求，调用视觉能力</li>
+        <li><b>关联</b>：跨摄像头检索，定位关键帧</li>
+        <li><b>还原</b>：整理出现位置与完整时间线</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<!-- 04 硬件产品 -->
+<section class="sec hardware" id="s3"><div class="wrap">
+  <div class="sec-tag on-dark"><span class="n">04</span> HARDWARE / 拆解讲解</div>
+  <div class="eyebrow">The Hardware</div>
+  <h2>为持续感知而生的智能终端</h2>
+  <p class="lead">点开任一部件，看它在整机里承担什么。两个版本共用同一套结构，差别在镜头模组与散热布局。</p>
+  <div class="hw-teardown" id="hw-teardown">
+    <div class="hw-bar">
+      <div class="hw-versions" role="group" aria-label="产品版本">
+        <button type="button" class="hw-ver is-on" data-variant="orange" aria-pressed="true">橙色特别版</button>
+        <button type="button" class="hw-ver" data-variant="black" aria-pressed="false">经典黑色版</button>
+      </div>
+      <div class="hw-parts" role="group" aria-label="部件清单"></div>
+    </div>
+    <div class="hw-view">
+      <div class="hw-stage">
+        <div class="hw-plane">
+          <img class="hw-img is-on" data-variant="orange" src="assets/hw-exploded-orange.png" alt="橙色特别版爆炸图" loading="lazy">
+          <img class="hw-img" data-variant="black" src="assets/hw-exploded-black.png" alt="经典黑色版爆炸图" loading="lazy">
+          <div class="hw-dim" aria-hidden="true"></div>
+          <div class="hw-hots"></div>
+        </div>
+      </div>
+      <div class="hw-callout" role="region" aria-live="polite" aria-label="部件说明" hidden>
+        <div class="hw-callout__head">
+          <span class="hw-callout__no"></span>
+          <div>
+            <h3></h3>
+            <div class="hw-callout__en"></div>
+          </div>
+          <button type="button" class="hw-callout__close" aria-label="关闭说明">×</button>
+        </div>
+        <p class="hw-callout__role"></p>
+        <ul class="hw-callout__points"></ul>
+        <div class="hw-callout__nav">
+          <button type="button" data-step="-1">← 上一处</button>
+          <span class="hw-callout__pos"></span>
+          <button type="button" data-step="1">下一处 →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="note on-dark">交互说明：点击热点或上方清单聚焦部件，←/→ 逐个浏览，Esc 或点击空白处复位。指针移动时整图轻微倾斜；系统开启「减少动态效果」时不做倾斜和缩放过渡。</p>
+</div></section>
+
+<!-- 05 能力 Bento -->
+<section class="sec" id="s4"><div class="wrap">
+  <div class="sec-tag"><span class="n">05</span> CAPABILITY / 核心能力</div>
+  <div class="eyebrow">What It Does</div>
+  <h2>五项能力，一条追溯链路</h2>
+  <p class="lead">Bento 网格用卡片大小建立层级。深色卡片内的数字改为橙色——最大的数字，用最醒目的颜色。</p>
+  <div class="bento">
+    <div class="tile wide dark"><div><div class="num">自然语言</div><div class="cap">交互入口 · 一句话发起检索</div></div><h4>说一句话，就能开始寻找</h4></div>
+    <div class="tile"><div><div class="num">3D</div><div class="cap">数字孪生 · 现场还原</div></div><h4>空间轨迹可视</h4></div>
+    <div class="tile"><div><div class="num">AI</div><div class="cap">人形与事件检索</div></div><h4>跨摄像头关联</h4></div>
+    <div class="tile"><div><div class="num">7×</div><div class="cap">关键帧证据链</div></div><h4>时间线还原</h4></div>
+    <div class="tile wide"><h4>每一条结论都标注证据来源</h4><p>引用证据 7 项 · 分析于 12/19 23:35 · 结论需结合关键帧人工核查。AI 生成内容明确标注，不做黑箱判断。</p></div>
+  </div>
+</div></section>
+
+<!-- 06 应用展示 -->
+<section class="sec dark-sec" id="s5"><div class="wrap">
+  <div class="sec-tag on-dark"><span class="n">06</span> PRODUCT / 实际应用</div>
+  <div class="eyebrow">See It In Action</div>
+  <h2>真实的界面，真实的追溯</h2>
+  <p class="lead">以下为 localhost:5173 运行中的 H5 应用真实截图，横向排布，滚动可逐张查看。这是全页可信度的核心证据。</p>
+  <div class="phone-row">
+    <div class="phone"><img src="assets/app-device.png" alt="设备总览"><div class="cap">01 · 设备总览 / 多画面预览</div></div>
+    <div class="phone"><img src="assets/app-trace.png" alt="AI 追溯结果"><div class="cap">02 · AI 追溯 / 关键帧证据链</div></div>
+    <div class="phone"><img src="assets/app-twin.png" alt="数字孪生"><div class="cap">03 · 数字孪生 / 空间轨迹回放</div></div>
+    <div class="phone"><img src="assets/app-events.png" alt="事件中心"><div class="cap">04 · 事件中心 / 异常告警</div></div>
+  </div>
+  <div class="frames"><span class="on"></span><span></span><span></span><span></span></div>
+  <p class="note on-dark">进度条激活段改为橙色，与全局强调色统一。</p>
+</div></section>
+
+<!-- 07 场景 -->
+<section class="sec" id="s6" style="background:var(--paper-2)"><div class="wrap">
+  <div class="sec-tag"><span class="n">07</span> SCENARIO / 应用场景</div>
+  <div class="eyebrow">Where It Works</div>
+  <h2>一个能力，多种空间</h2>
+  <p class="lead">从故事链的六章收敛到四类落地场景，形成「愿景 → 现实」的落点。</p>
+  <div class="scenes">
+    <div class="scene"><div class="ic">▣</div><h4>物流与仓储</h4><p>错放、漏分、误拿快速定位，货物流转全程可溯。</p></div>
+    <div class="scene"><div class="ic">◈</div><h4>园区与场馆</h4><p>遗失物品、异常事件，跨区域视频线索一键关联。</p></div>
+    <div class="scene"><div class="ic">◎</div><h4>医疗与商业</h4><p>设备最后出现位置、顾客遗失物，自然语言即可检索。</p></div>
+    <div class="scene"><div class="ic">⌂</div><h4>公共安全与家庭</h4><p>授权前提下辅助线索发现；走进日常，找回遗忘的小物件。</p></div>
+  </div>
+  <p class="note">边界声明保留：公共安全场景建立在严格权限管理、隐私保护与人工核验之上，技术辅助而不取代专业判断。</p>
+</div></section>
+
+<!-- 08 愿景 -->
+<section class="vision" id="s7"><div class="wrap">
+  <div class="sec-tag on-dark"><span class="n">08</span> VISION / 愿景收尾</div>
+  <div class="big">让世界留下的每一份视觉记录，<br>都有机会成为找到答案的线索。</div>
+  <div class="rule"></div>
+  <div class="en">ANYTHING YOU NEED TO FIND. ANYWHERE YOU NEED TO LOOK.</div>
+  <p class="note on-dark" style="margin:26px auto;text-align:left;max-width:560px">愿景段底色加深至近黑海军蓝，橙色分隔线做最后一笔强调——全页情绪最高点。</p>
+</div></section>
+
+<!-- 09 品牌资产 + 配色样板 -->
+<section class="sec" id="s8" style="background:var(--paper)"><div class="wrap">
+  <div class="sec-tag"><span class="n">09</span> BRAND / 品牌资产与配色</div>
+  <div class="eyebrow">Identity & Color</div>
+  <h2>TraceScope Vision 品牌系统</h2>
+  <p class="lead">视觉纪律：深海军蓝为底（来自硬件图），橙色为唯一 UI 强调色（来自产品点缀），品牌蓝只用于 logo 与产品画面。不做大面积蓝紫渐变——避免 AI 味。</p>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#060c18"></div><div class="lbl"><b>Navy 950</b>#060C18 ·  deepest bg</div></div>
+    <div class="sw"><div class="chip" style="background:#0a1428"></div><div class="lbl"><b>Navy 900</b>#0A1428 ·  dark section</div></div>
+    <div class="sw"><div class="chip" style="background:#12243f"></div><div class="lbl"><b>Navy 800</b>#12243F ·  card</div></div>
+    <div class="sw"><div class="chip" style="background:#2f6bff"></div><div class="lbl"><b>Brand Blue</b>#2F6BFF ·  logo only</div></div>
+    <div class="sw"><div class="chip" style="background:#f97316"></div><div class="lbl"><b>Accent Orange</b>#F97316 · 唯一强调</div></div>
+    <div class="sw"><div class="chip" style="background:#fafaf9;border-bottom:1px solid #e4e4e0"></div><div class="lbl"><b>Paper</b>#FAFAF9 ·  light section</div></div>
+  </div>
+  <div class="brand-grid">
+    <div class="brand-box dark"><img src="assets/brand-logo.png" alt="品牌主标识"></div>
+    <div class="brand-box"><img src="assets/brand-lockup.png" alt="品牌横版组合"></div>
+    <div class="brand-box" style="grid-column:1 / -1"><img src="assets/brand-variants.png" alt="品牌变体"></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <div style="font-weight:600;color:var(--ink);margin-bottom:6px">TraceScope Vision · 产品介绍页原型 v2（视觉深化）· 2026-12-20</div>
+  <div>变更：深海军蓝配色体系 + 橙色强调色 + 3 张硬件设计图 + 新增硬件产品区块 + 配色样板。</div>
+  <div class="legend">
+    <span><i style="background:#0a1428"></i> 深海军蓝（主背景）</span>
+    <span><i style="background:#f97316"></i> 橙色（唯一强调色）</span>
+    <span><i style="background:#2f6bff"></i> 品牌蓝（仅 logo）</span>
+  </div>
+</div></footer>
+
+<script>
+(() => {
+  const root = document.getElementById('hw-teardown');
+  if (!root) return;
+
+  const HW_PARTS = {
+    orange: [
+      { id: 'lens', no: '01', name: '镜头模组', en: 'Lens Module', x: 15.5, y: 50, role: '采集现场画面',
+        points: ['画面在设备端直接进入人形检测与跟踪，不经过云端。', '门口判断进出、货架判断取放，都以这一路画面为准。', '橙色装饰环加蜂窝面板，外观更有辨识度。'] },
+      { id: 'arm', no: '02', name: '万向支架', en: 'Mount Arm', x: 28, y: 67, role: '固定取景角度',
+        points: ['一次调好角度后锁紧，镜头不再移动。', '取景区域固定，标定结果才能长期有效。'] },
+      { id: 'front', no: '03', name: '前壳', en: 'Front Shell', x: 40, y: 64, role: '容纳主控板',
+        points: ['正面指示灯显示运行状态。', '侧向开孔进风，接口集中在下方。'] },
+      { id: 'board', no: '04', name: '主控板与散热', en: 'Mainboard & Cooling', x: 57, y: 55, role: '在设备端完成识别',
+        points: ['人形检测、跟踪、进出判断和关键帧提取都在板上完成。', '只上传通过筛选的事件及其录像片段、关键帧，不是全部视频。', '散热风扇直接装在主控板上。'] },
+      { id: 'rear', no: '05', name: '后壳', en: 'Rear Shell', x: 75, y: 42, role: '保护主板',
+        points: ['容纳主板后半部分，与底座贴合固定。'] },
+      { id: 'mount', no: '06', name: '壁装底座', en: 'Wall Mount', x: 88, y: 32, role: '墙面、货架立柱都能装',
+        points: ['设备整体挂在底座上。'] },
+    ],
+    black: [
+      { id: 'lens', no: '01', name: '镜头模组', en: 'Lens Module', x: 16, y: 52, role: '采集现场画面',
+        points: ['画面在设备端直接进入人形检测与跟踪，不经过云端。', '门口判断进出、货架判断取放，都以这一路画面为准。'] },
+      { id: 'arm', no: '02', name: '万向支架', en: 'Mount Arm', x: 27, y: 67, role: '固定取景角度',
+        points: ['一次调好角度后锁紧，镜头不再移动。', '取景区域固定，标定结果才能长期有效。'] },
+      { id: 'front', no: '03', name: '前壳', en: 'Front Shell', x: 40, y: 64, role: '容纳主控板',
+        points: ['正面指示灯显示运行状态。', '侧向开孔进风，接口集中在下方。'] },
+      { id: 'board', no: '04', name: '主控板', en: 'Mainboard', x: 55, y: 55, role: '在设备端完成识别',
+        points: ['人形检测、跟踪、进出判断和关键帧提取都在板上完成。', '只上传通过筛选的事件及其录像片段、关键帧，不是全部视频。'] },
+      { id: 'fan', no: '05', name: '散热风扇', en: 'Cooling Fan', x: 66, y: 48, role: '长时间推理保持稳定',
+        points: ['持续带走主控板热量。'] },
+      { id: 'rear', no: '06', name: '后壳', en: 'Rear Shell', x: 75, y: 42, role: '保护主板',
+        points: ['容纳主板后半部分，与底座贴合固定。'] },
+      { id: 'mount', no: '07', name: '壁装底座', en: 'Wall Mount', x: 88, y: 32, role: '墙面、货架立柱都能装',
+        points: ['设备整体挂在底座上。'] },
+    ],
+  };
+
+  const K = 1.8;
+  const TILT_DEG = 5;
+  const stage = root.querySelector('.hw-stage');
+  const plane = root.querySelector('.hw-plane');
+  const dim = root.querySelector('.hw-dim');
+  const imgs = [...root.querySelectorAll('.hw-img')];
+  const hotLayer = root.querySelector('.hw-hots');
+  const partList = root.querySelector('.hw-parts');
+  const verBtns = [...root.querySelectorAll('.hw-ver')];
+  const callout = root.querySelector('.hw-callout');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const state = { variant: 'orange', active: null, tiltX: 0, tiltY: 0, animating: false };
+  const parts = () => HW_PARTS[state.variant];
+
+  function render() {
+    hotLayer.replaceChildren();
+    partList.replaceChildren();
+    for (const p of parts()) {
+      const hot = document.createElement('button');
+      hot.type = 'button';
+      hot.className = 'hw-hot';
+      hot.dataset.id = p.id;
+      hot.style.setProperty('--x', p.x + '%');
+      hot.style.setProperty('--y', p.y + '%');
+      hot.textContent = p.no;
+      hot.setAttribute('aria-label', p.no + ' ' + p.name);
+      hot.setAttribute('aria-pressed', 'false');
+      hotLayer.append(hot);
+
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'hw-part';
+      chip.dataset.id = p.id;
+      chip.setAttribute('aria-pressed', 'false');
+      const no = document.createElement('i');
+      no.textContent = p.no;
+      chip.append(no, p.name);
+      partList.append(chip);
+    }
+  }
+
+  function markActive() {
+    for (const el of root.querySelectorAll('[data-id]')) {
+      const on = el.dataset.id === state.active;
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function setHover(id, on) {
+    for (const el of root.querySelectorAll('[data-id="' + id + '"]')) el.classList.toggle('is-hover', on);
+  }
+
+  // 聚焦时把热点移到说明卡对侧的留白区，并保证图片始终铺满舞台
+  function applyTransform() {
+    const p = parts().find((x) => x.id === state.active);
+    if (p) {
+      const aimX = p.x < 50 ? 36 : 64;
+      const lim = (K - 1) * 50;
+      const tx = Math.min(lim, Math.max(-lim, aimX - 50 - K * (p.x - 50)));
+      const ty = Math.min(lim, Math.max(-lim, -K * (p.y - 50)));
+      plane.style.transform = 'translate(' + tx + '%,' + ty + '%) scale(' + K + ')';
+      plane.style.setProperty('--k', K);
+    } else {
+      // 略微放大，遮住倾斜时远端边缘露出的舞台底色
+      plane.style.transform = 'rotateX(' + state.tiltX + 'deg) rotateY(' + state.tiltY + 'deg) scale(1.02)';
+      plane.style.setProperty('--k', 1);
+    }
+  }
+
+  function setDim(p) {
+    const w = plane.clientWidth;
+    dim.style.setProperty('--fx', p.x + '%');
+    dim.style.setProperty('--fy', p.y + '%');
+    dim.style.setProperty('--r1', Math.round(w * 0.085) + 'px');
+    dim.style.setProperty('--r2', Math.round(w * 0.2) + 'px');
+  }
+
+  let animTimer = 0;
+  function animate(ms) {
+    const dur = reduceMotion.matches ? 0 : ms;
+    plane.style.setProperty('--hw-dur', dur / 1000 + 's');
+    state.animating = dur > 0;
+    clearTimeout(animTimer);
+    animTimer = setTimeout(() => {
+      state.animating = false;
+      plane.style.setProperty('--hw-dur', '.18s');
+    }, dur + 50);
+  }
+
+  function open(id, moveFocus) {
+    const list = parts();
+    const idx = list.findIndex((p) => p.id === id);
+    if (idx < 0) return;
+    const p = list[idx];
+    state.active = id;
+    state.tiltX = 0;
+    state.tiltY = 0;
+    setDim(p);
+    animate(600);
+    applyTransform();
+    stage.classList.add('is-focused');
+    markActive();
+    if (moveFocus) hotLayer.querySelector('[data-id="' + id + '"]').focus();
+
+    callout.querySelector('.hw-callout__no').textContent = p.no;
+    callout.querySelector('h3').textContent = p.name;
+    callout.querySelector('.hw-callout__en').textContent = p.en;
+    callout.querySelector('.hw-callout__role').textContent = p.role;
+    callout.querySelector('.hw-callout__points').replaceChildren(...p.points.map((t) => {
+      const li = document.createElement('li');
+      li.textContent = t;
+      return li;
+    }));
+    callout.querySelector('.hw-callout__pos').textContent = (idx + 1) + ' / ' + list.length;
+    callout.classList.toggle('is-left', p.x >= 50);
+    callout.classList.toggle('is-right', p.x < 50);
+    callout.hidden = false;
+    callout.classList.remove('is-open');
+    void callout.offsetWidth;
+    callout.classList.add('is-open');
+  }
+
+  function close(returnFocus) {
+    if (!state.active) return;
+    const id = state.active;
+    state.active = null;
+    animate(600);
+    applyTransform();
+    stage.classList.remove('is-focused');
+    markActive();
+    callout.hidden = true;
+    callout.classList.remove('is-open');
+    if (returnFocus) {
+      const hot = hotLayer.querySelector('[data-id="' + id + '"]');
+      if (hot) hot.focus();
+    }
+  }
+
+  function step(d, moveFocus) {
+    const list = parts();
+    const cur = list.findIndex((p) => p.id === state.active);
+    open(list[(cur + d + list.length) % list.length].id, moveFocus);
+  }
+
+  function toggle(id) {
+    if (state.active === id) close(false);
+    else open(id);
+  }
+
+  for (const layer of [hotLayer, partList]) {
+    layer.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-id]');
+      if (b) toggle(b.dataset.id);
+    });
+    layer.addEventListener('mouseover', (e) => {
+      const b = e.target.closest('[data-id]');
+      if (b) setHover(b.dataset.id, true);
+    });
+    layer.addEventListener('mouseout', (e) => {
+      const b = e.target.closest('[data-id]');
+      if (b) setHover(b.dataset.id, false);
+    });
+  }
+
+  stage.addEventListener('click', (e) => {
+    if (!e.target.closest('.hw-hot')) close(false);
+  });
+
+  callout.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.step) step(Number(b.dataset.step));
+    else close(true);
+  });
+
+  for (const b of verBtns) {
+    b.addEventListener('click', () => {
+      if (b.dataset.variant === state.variant) return;
+      close(false);
+      state.variant = b.dataset.variant;
+      for (const img of imgs) img.classList.toggle('is-on', img.dataset.variant === state.variant);
+      for (const x of verBtns) {
+        const on = x === b;
+        x.classList.toggle('is-on', on);
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      render();
+    });
+  }
+
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.active) {
+        e.preventDefault();
+        close(true);
+      }
+    } else if (state.active && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      step(e.key === 'ArrowLeft' ? -1 : 1, true);
+    }
+  });
+
+  let raf = 0;
+  stage.addEventListener('pointermove', (e) => {
+    if (state.active || state.animating || reduceMotion.matches || e.pointerType === 'touch') return;
+    const r = stage.getBoundingClientRect();
+    state.tiltX = Math.round(-((e.clientY - r.top) / r.height - 0.5) * 2 * TILT_DEG * 10) / 10;
+    state.tiltY = Math.round(((e.clientX - r.left) / r.width - 0.5) * 2 * TILT_DEG * 10) / 10;
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyTransform(); });
+  });
+  stage.addEventListener('pointerleave', () => {
+    if (state.active || state.animating) return;
+    state.tiltX = 0;
+    state.tiltY = 0;
+    applyTransform();
+  });
+
+  addEventListener('resize', () => {
+    const p = parts().find((x) => x.id === state.active);
+    if (p) setDim(p);
+  });
+
+  plane.style.setProperty('--hw-dur', '.18s');
+  render();
+})();
+</script>
+
+</body>
+</html>
