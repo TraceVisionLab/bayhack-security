@@ -2,7 +2,7 @@
 
 <img src="Frontend_web/H5/public/favicon-tracescope.png" alt="TraceScope Vision" width="120" />
 
-# TraceScope Vision · 驿站追迹
+# TraceScope Vision
 
 **BayHack Security：面向快递驿站的边缘视觉安防与包裹追溯系统**
 
