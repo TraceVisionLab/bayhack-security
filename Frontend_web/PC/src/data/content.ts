@@ -115,6 +115,15 @@ export const HARDWARE = {
   eyebrow: 'The Hardware',
   title: '为持续感知而生的智能终端',
   lead: '点开任一部件，看它在整机里承担什么。两个版本共用同一套结构，差别在镜头模组与散热布局。',
+  /** 整机组装演示视频（10s 循环） */
+  assembly: {
+    src: '/assets/hw-assembly.mp4',
+    poster: '/assets/hw-assembly-poster.png',
+    label: 'Assembly · 整机组装',
+    caption: '从主板、散热到外壳，10 秒看完一台设备如何装配成形',
+    alt: '设备由内部主板、风扇与外壳逐步组装为整机的动态演示',
+  },
+  teardownLabel: 'Teardown · 部件讲解',
   variants: [
     { key: 'orange', label: '橙色特别版', image: '/assets/hw-exploded-orange.png' },
     { key: 'black', label: '经典黑色版', image: '/assets/hw-exploded-black.png' },

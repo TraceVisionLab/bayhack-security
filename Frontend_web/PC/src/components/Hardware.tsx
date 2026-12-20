@@ -140,8 +140,36 @@ export function Hardware() {
     <Section id="hardware" tone="deep">
       <SectionHead eyebrow={HARDWARE.eyebrow} title={HARDWARE.title} lead={HARDWARE.lead} dark />
 
+      {/* 整机组装演示：先看整机怎么装起来，再逐个部件拆开讲 */}
       <Reveal>
-        <div className="mt-10 lg:mt-14" onKeyDown={onKeyDown}>
+        <figure className="mt-10 lg:mt-14">
+          <div className="overflow-hidden rounded-card border border-line-dark bg-graphite-900">
+            <video
+              className="aspect-video w-full object-cover"
+              src={HARDWARE.assembly.src}
+              poster={HARDWARE.assembly.poster}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="metadata"
+              aria-label={HARDWARE.assembly.alt}
+            />
+          </div>
+          <figcaption className="mt-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <span className="font-mono text-xs uppercase tracking-[0.16em] text-mist-soft">
+              {HARDWARE.assembly.label}
+            </span>
+            <span className="text-sm text-mist-mid">{HARDWARE.assembly.caption}</span>
+          </figcaption>
+        </figure>
+      </Reveal>
+
+      <Reveal>
+        <div className="mt-12 lg:mt-16" onKeyDown={onKeyDown}>
+          <p className="mb-4 font-mono text-xs uppercase tracking-[0.16em] text-mist-soft">
+            {HARDWARE.teardownLabel}
+          </p>
           {/* 控制条：版本切换 + 部件清单 */}
           <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-6">
             <div className="flex gap-2" role="group" aria-label="产品版本">
