@@ -3,6 +3,13 @@
  * 视图层不写死文案——改文案只改这里，组件只负责渲染。
  */
 
+/** H5 操作界面线上地址与入口文案（全站统一） */
+export const H5_URL = 'https://bayhack.linzlab.top/'
+export const H5_ENTRY = {
+  label: '进入 H5 操作界面',
+  shortLabel: '体验 H5 端',
+} as const
+
 /** 顶部导航 */
 export const NAV_LINKS = [
   { label: '故事', href: '#story' },

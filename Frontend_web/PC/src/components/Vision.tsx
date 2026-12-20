@@ -1,4 +1,5 @@
 import { VISION } from '../data/content'
+import { ExternalEntry } from './ExternalEntry'
 import { Reveal } from './Reveal'
 
 /** 08 VISION —— 愿景收尾，全页情绪最高点。 */
@@ -27,6 +28,12 @@ export function Vision() {
 
         <Reveal delay={0.1}>
           <p className="text-sm tracking-[0.1em] text-mist-soft">{VISION.tagline}</p>
+        </Reveal>
+
+        <Reveal delay={0.2}>
+          <div className="mt-10 flex justify-center">
+            <ExternalEntry />
+          </div>
         </Reveal>
       </div>
     </section>

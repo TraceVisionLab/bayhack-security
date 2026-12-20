@@ -1,6 +1,6 @@
-import { ArrowUpRight } from 'lucide-react'
 import { NAV_LINKS } from '../data/content'
 import { BrandMark } from './BrandMark'
+import { ExternalEntry } from './ExternalEntry'
 
 /** 页脚：品牌一句话 + 锚点导航 + 边界声明。 */
 export function Footer() {
@@ -36,13 +36,9 @@ export function Footer() {
                 </li>
               ))}
             </ul>
-            <a
-              href="#product"
-              className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent transition-opacity hover:opacity-80"
-            >
-              预约演示
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
+            <div className="mt-4">
+              <ExternalEntry variant="ghost" />
+            </div>
           </nav>
         </div>
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PRODUCT } from '../data/content'
+import { ExternalEntry } from './ExternalEntry'
 import { Reveal } from './Reveal'
 import { Section, SectionHead } from './Section'
 
@@ -73,6 +74,11 @@ export function Product() {
             }`}
           />
         ))}
+      </div>
+
+      {/* 真实产品入口：看完界面直接进 H5 操作 */}
+      <div className="mt-10 flex justify-center">
+        <ExternalEntry />
       </div>
     </Section>
   )

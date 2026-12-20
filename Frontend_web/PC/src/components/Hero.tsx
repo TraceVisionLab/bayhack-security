@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react'
 import { HERO } from '../data/content'
+import { ExternalEntry } from './ExternalEntry'
 import { ShinyText } from './ShinyText'
 
 /**
@@ -55,7 +56,7 @@ export function Hero() {
             <ShinyText className="mt-1 block">{HERO.titleLine2}</ShinyText>
           </h1>
 
-          <div className="mt-9 flex justify-center">
+          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a
               href={HERO.ctaPrimary.href}
               className="group inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-brand-deep to-brand-blue px-6 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 md:px-8 md:py-4 md:text-base"
@@ -66,6 +67,7 @@ export function Hero() {
                 aria-hidden="true"
               />
             </a>
+            <ExternalEntry variant="outline" />
           </div>
         </div>
 

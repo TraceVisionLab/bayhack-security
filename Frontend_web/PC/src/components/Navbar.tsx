@@ -1,6 +1,6 @@
 import { ArrowUpRight, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { NAV_LINKS } from '../data/content'
+import { H5_ENTRY, H5_URL, NAV_LINKS } from '../data/content'
 import { BrandMark } from './BrandMark'
 
 /**
@@ -56,11 +56,14 @@ export function Navbar() {
             </a>
           ))}
           <a
-            href="#product"
-            className="ml-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-3.5 py-1.5 text-sm text-white transition-colors hover:bg-white/20"
+            href={H5_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-brand-deep to-brand-blue px-3.5 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
-            预约演示
+            {H5_ENTRY.shortLabel}
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="sr-only">（新窗口打开）</span>
           </a>
         </nav>
 
@@ -98,12 +101,15 @@ export function Navbar() {
             ))}
           </ul>
           <a
-            href="#product"
+            href={H5_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             onClick={() => setOpen(false)}
-            className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white"
+            className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-brand-deep to-brand-blue px-6 py-3 text-sm font-semibold text-white"
           >
-            预约演示
+            {H5_ENTRY.shortLabel}
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            <span className="sr-only">（新窗口打开）</span>
           </a>
         </nav>
       ) : null}
