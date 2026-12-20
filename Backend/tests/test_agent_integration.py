@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from app.agent.parcel_precheck import FALLBACK_TEXT
 from app.agent.runtime import FakeRuntime, TurnCancelled
 from app.main import create_app
 from app.domain.validation import feature_to_pgvector, timestamp_file_stem
@@ -100,7 +101,7 @@ def test_message_history_order_and_after_id(client_and_pool):
     session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
     with pool.connection() as conn:
         with conn.cursor() as cur:
-            for role, content in (("user", "第一问"), ("assistant", "第一答"), ("user", "第二问")):
+            for role, content in (("user", "快递单号 SFgate1234 丢了，第一问"), ("assistant", "第一答"), ("user", "快递单号 SFgate1234 丢了，第二问")):
                 cur.execute(
                     "INSERT INTO agent_messages (session_id, role, content, citations) "
                     "VALUES (%s, %s, %s, '[]'::jsonb)",
@@ -109,13 +110,13 @@ def test_message_history_order_and_after_id(client_and_pool):
     history = client.get(f"/api/v1/agent/sessions/{session_id}/messages", params={"limit": 2})
     assert history.status_code == 200
     body = history.json()
-    assert [m["content"] for m in body["items"]] == ["第一问", "第一答"]
+    assert [m["content"] for m in body["items"]] == ["快递单号 SFgate1234 丢了，第一问", "第一答"]
     assert body["next_cursor"] is not None
     rest = client.get(
         f"/api/v1/agent/sessions/{session_id}/messages",
         params={"after_id": body["next_cursor"]},
     ).json()
-    assert [m["content"] for m in rest["items"]] == ["第二问"]
+    assert [m["content"] for m in rest["items"]] == ["快递单号 SFgate1234 丢了，第二问"]
     assert all(m["attachments"] == [] for m in body["items"] + rest["items"])
     assert client.get("/api/v1/agent/sessions/999999999/messages").status_code == 404
 
@@ -159,7 +160,7 @@ def test_stateful_turn_persists_messages(client_and_pool):
     app.state.agent_runtime.responder = responder
     session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
     with client.stream(
-        "POST", f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "今天 E3 有哪些交互"}
+        "POST", f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快递单号 SFgate1234 丢了，今天 E3 有哪些交互"}
     ) as response:
         body = "".join(response.iter_text())
     assert "event: delta" in body and "event: done" in body
@@ -168,11 +169,11 @@ def test_stateful_turn_persists_messages(client_and_pool):
 
     history = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
     assert [m["role"] for m in history] == ["user", "assistant"]
-    assert history[0]["content"] == "今天 E3 有哪些交互"
+    assert history[0]["content"] == "快递单号 SFgate1234 丢了，今天 E3 有哪些交互"
     assert history[1]["content"] == "窗口内共查到 1 次交互。"
     assert history[1]["citations"] == []
     detail = client.get(f"/api/v1/agent/sessions/{session_id}").json()
-    assert detail["title"] == "今天 E3 有哪些交互"
+    assert detail["title"] == "快递单号 SFgate1234 丢了，今天 E3 有哪些交互"
 
 
 def test_second_turn_replays_history(client_and_pool):
@@ -186,11 +187,11 @@ def test_second_turn_replays_history(client_and_pool):
 
     app.state.agent_runtime.responder = responder
     session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
-    client.post(f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "第一问"})
-    client.post(f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "第二问"})
+    client.post(f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快递单号 SFgate1234 丢了，第一问"})
+    client.post(f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快递单号 SFgate1234 丢了，第二问"})
     assert seen[0] == []
     assert seen[1] == [
-        {"role": "user", "content": "第一问"},
+        {"role": "user", "content": "快递单号 SFgate1234 丢了，第一问"},
         {"role": "assistant", "content": "回答 1"},
     ]
 
@@ -210,7 +211,7 @@ def test_fabricated_citation_dropped(client_and_pool):
     app.state.agent_runtime.responder = responder
     session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
     with client.stream(
-        "POST", f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "查一下"}
+        "POST", f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快递单号 SFgate1234 丢了，查一下"}
     ) as response:
         body = "".join(response.iter_text())
     assert body.count("event: citation") == 1
@@ -357,7 +358,7 @@ def test_parcel_marker_yields_trace_and_persists(client_and_pool):
         assert done["citation_count"] == 1 and done["attachment_count"] == 1
         stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
         assistant = stored[1]
-        assert assistant["content"] == "包裹已定位，有一次交互。"
+        assert assistant["content"] == ""
         assert [c["event_id"] for c in assistant["citations"]] == [event_id]
         assert assistant["attachments"] == [trace]
     finally:
@@ -397,7 +398,7 @@ def test_precheck_injects_result_and_delivers_trace_without_marker(client_and_po
         assert f'"event_id":{event_id}' in seen["user_message"]
         assert "没有快递单号字段" in seen["user_message"]
         # No marker from the model, yet exactly one trace attachment is delivered.
-        assert kinds.count("trace") == 1 and kinds[-1] == "done" and "citation" not in kinds
+        assert kinds.count("trace") == 1 and kinds[-1] == "done" and "citation" not in kinds and "delta" not in kinds
         assert "[[" not in body and "]]" not in body
         trace = next(payload["trace"] for name, payload in events if name == "trace")
         assert trace["type"] == "parcel_lost_trace" and trace["parcel_no"] == parcel_no
@@ -406,7 +407,7 @@ def test_precheck_injects_result_and_delivers_trace_without_marker(client_and_po
         assert done["citation_count"] == 0 and done["attachment_count"] == 1
         stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
         assistant = stored[1]
-        assert assistant["content"] == "包裹已定位，时间窗内有一位人物在该货架层有过交互。"
+        assert assistant["content"] == ""
         assert assistant["citations"] == []
         assert assistant["attachments"] == [trace]
     finally:
@@ -445,31 +446,35 @@ def test_precheck_unregistered_number_relays_error_without_attachment(client_and
     assert stored[1]["attachments"] == []
 
 
-def test_precheck_plain_question_has_no_side_effects(client_and_pool):
-    """No parcel-like token in the message: prompt untouched, no attachment."""
+def test_off_scope_question_returns_fallback_without_model(client_and_pool):
+    """Requests outside lost-parcel traces never reach the model."""
     client, pool, app = client_and_pool
-    seen: dict[str, str] = {}
+    calls_before = len(app.state.agent_runtime.calls)
 
     def responder(history, user_message, scope, trace, cancel, emit):
-        seen["user_message"] = user_message
-        emit("查询完成。")
+        emit("不应出现")
         return ""
 
     app.state.agent_runtime.responder = responder
-    message = "最近有哪些事件？"
+    session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
     with client.stream(
         "POST",
-        "/api/v1/agent/chat",
-        json={"messages": [{"role": "user", "content": message}]},
+        f"/api/v1/agent/sessions/{session_id}/chat",
+        json={"message": "最近有哪些事件？"},
     ) as response:
         body = "".join(response.iter_text())
     events = _parse_sse(body)
     kinds = [name for name, _ in events]
-    assert seen["user_message"] == message
-    assert "trace" not in kinds
+    assert len(app.state.agent_runtime.calls) == calls_before
+    text = "".join(payload["text"] for name, payload in events if name == "delta")
+    assert text == FALLBACK_TEXT
+    assert "不应出现" not in body
+    assert "trace" not in kinds and "citation" not in kinds
     done = next(payload for name, payload in events if name == "done")
-    assert done["attachment_count"] == 0
-
+    assert done["attachment_count"] == 0 and done["citation_count"] == 0
+    stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
+    assert stored[1]["content"] == FALLBACK_TEXT
+    assert stored[1]["attachments"] == [] and stored[1]["citations"] == []
 
 def test_fabricated_and_duplicate_parcel_markers(client_and_pool):
     client, pool, app = client_and_pool
@@ -493,7 +498,7 @@ def test_fabricated_and_duplicate_parcel_markers(client_and_pool):
         kinds = [name for name, _ in events]
         assert kinds.count("trace") == 1 and kinds.count("done") == 1 and kinds[-1] == "done"
         deltas = "".join(payload["text"] for name, payload in events if name == "delta")
-        assert deltas == "真实重复伪造。"
+        assert deltas == ""
         assert "[[" not in body
         assert fake not in body
         trace = next(payload["trace"] for name, payload in events if name == "trace")
@@ -558,13 +563,13 @@ def test_session_busy_rejects_concurrent_turn(client_and_pool):
 
     def first():
         result["first"] = client.post(
-            f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "慢问题"}
+            f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快递单号 SFgate1234 丢了，慢问题"}
         ).text
 
     thread = threading.Thread(target=first)
     thread.start()
     assert started.wait(5)
-    second = client.post(f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快问题"})
+    second = client.post(f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快递单号 SFgate1234 丢了，快问题"})
     release.set()
     thread.join(10)
     assert second.status_code == 409 and second.json()["code"] == "session_busy"
@@ -585,7 +590,7 @@ def test_disconnect_persists_partial(client_and_pool):
     app.state.agent_runtime.responder = responder
     session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
     with client.stream(
-        "POST", f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "中断测试"}
+        "POST", f"/api/v1/agent/sessions/{session_id}/chat", json={"message": "快递单号 SFgate1234 丢了，中断测试"}
     ) as response:
         for chunk in response.iter_text():
             if "已生成部分" in chunk:
@@ -613,9 +618,9 @@ def test_stateless_chat_leaves_no_rows(client_and_pool):
         "/api/v1/agent/chat",
         json={
             "messages": [
-                {"role": "user", "content": "旧问题"},
+                {"role": "user", "content": "快递单号 SFgate1234 丢了，旧问题"},
                 {"role": "assistant", "content": "旧回答"},
-                {"role": "user", "content": "新问题"},
+                {"role": "user", "content": "那这个人的录像呢？"},
             ],
             "scope": {"shelf_id": 3, "levels": 3},
         },
@@ -624,7 +629,7 @@ def test_stateless_chat_leaves_no_rows(client_and_pool):
     assert "回放 2 条后回答" in response.text
     assert '"session_id"' not in response.text
     assert app.state.agent_runtime.calls[-1]["history"] == [
-        {"role": "user", "content": "旧问题"},
+        {"role": "user", "content": "快递单号 SFgate1234 丢了，旧问题"},
         {"role": "assistant", "content": "旧回答"},
     ]
     assert app.state.agent_runtime.calls[-1]["scope"] == {"shelf_id": 3, "levels": 3}

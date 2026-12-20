@@ -20,7 +20,13 @@ from app.agent.runtime import (
     _SYSTEM_INSTRUCTIONS,
     _notification_text,
 )
-from app.agent.parcel_precheck import ParcelPrecheck, augment_message, candidate_tokens
+from app.agent.parcel_precheck import (
+    FALLBACK_TEXT,
+    ParcelPrecheck,
+    augment_message,
+    candidate_tokens,
+    is_lost_trace_request,
+)
 from app.core.config import Settings
 
 
@@ -221,3 +227,25 @@ def test_augment_message_injects_summaries():
     assert out.startswith("快递单号 SF000123 丢了\n\n【服务端已预检（只读）】")
     assert '"parcel_no":"SF000123"' in out
     assert "不要再用事件列表去查包裹字段" in out
+
+
+def test_gate_accepts_lost_parcel_requests():
+    assert is_lost_trace_request("快递单号 000a10c9f1c123 丢了，帮我找找接触过它的人")
+    assert is_lost_trace_request("这个包裹找不到，单号 SF000123")
+    assert is_lost_trace_request("SF000123 丢件了，帮我追溯")
+
+
+def test_gate_rejects_unrelated_requests():
+    assert not is_lost_trace_request("最近有哪些人物活动？")
+    assert not is_lost_trace_request("帮我写一首诗")
+    assert not is_lost_trace_request("今天天气怎么样？")
+    assert not is_lost_trace_request("快递单号 000a10c9f1c123 的取件码是什么？")
+    assert not is_lost_trace_request("查一下最近的事件")
+
+
+def test_gate_accepts_history_followup_only_with_reference():
+    history = ["快递单号 000a10c9f1c123 丢了，帮我找找接触过它的人"]
+    assert is_lost_trace_request("那这个人的录像呢？", history)
+    assert not is_lost_trace_request("那这个人的录像呢？")
+    assert not is_lost_trace_request("帮我写一首诗", history)
+    assert FALLBACK_TEXT.startswith("抱歉，我只能处理快递丢失追溯")

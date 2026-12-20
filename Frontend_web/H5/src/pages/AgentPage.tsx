@@ -14,10 +14,9 @@ import { ErrorState, IconButton, Sheet, Spinner } from "../components/ui";
 import { errorMessage } from "../format";
 
 const prompts = [
-  "最近有哪些人物活动？",
-  "有哪些货架交互事件？",
-  "能给我看看相关关键帧吗？",
-  "快递单号 SF000123 丢了，帮我找找接触过它的人",
+  "快递单号 000a10c9f1c123 丢了，帮我找找接触过它的人",
+  "包裹 000a10c9f1c123 找不到，帮我追溯谁接触过",
+  "000a10c9f1c123 丢件了，看看时间窗内有哪些人交互过",
 ];
 
 interface Question {
@@ -213,9 +212,9 @@ function Conversation({ initialId, onSelect }: { initialId: number | null; onSel
                     </button>
                   </div>
                 )}
-                {entry.status === "done" && <strong className="run-result__status">核查完成</strong>}
+                {entry.status === "done" && entry.attachments.length === 0 && !entry.content.startsWith("抱歉，我只能处理快递丢失追溯") && <strong className="run-result__status">核查完成</strong>}
                 {entry.status === "stopped" && <strong className="muted">已停止</strong>}
-                {entry.content && <p className="run-card__text trace-text">{entry.content}</p>}
+                {entry.content && entry.attachments.length === 0 && <p className="run-card__text trace-text">{entry.content}</p>}
                 {entry.attachments.map((trace, position) => (
                   <LostTraceStrip key={trace.parcel_no + ":" + position} trace={trace} />
                 ))}
@@ -242,7 +241,7 @@ function Conversation({ initialId, onSelect }: { initialId: number | null; onSel
           </button>
         </div>
         <form className="composer__input" onSubmit={event => { event.preventDefault(); submit(); }}>
-          <textarea rows={1} value={draft} maxLength={2000} placeholder="想查询哪些事件？"
+          <textarea rows={1} value={draft} maxLength={2000} placeholder="输入快递单号，查询包裹丢失追溯"
             aria-label="问题" onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

@@ -31,6 +31,24 @@ _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{4,98}[A-Za-z0-9]")
 _KEYWORDS = ("快递", "单号", "运单", "包裹", "parcel", "Parcel", "PARCEL")
 MAX_PARCELS = 3
 
+# The dialogue agent is scoped to lost-parcel traces only.  Requests outside
+# that scope never reach the model; the route streams this text instead.
+FALLBACK_TEXT = (
+    "抱歉，我只能处理快递丢失追溯。"
+    "请提供快递单号并说明包裹丢失情况，我会为您查找入库位置、"
+    "时间窗内接触过该包裹的人员及相关证据卡片。"
+)
+
+_LOST_KEYWORDS = (
+    "丢失", "丢了", "丢件", "遗失", "找不到", "不见了", "失踪",
+    "追溯", "接触过", "拿走", "取走", "碰过", "动过", "谁拿",
+    "missing", "lost",
+)
+_REFERENCE_KEYWORDS = (
+    "这个人", "该人物", "这位", "他的", "她的", "上面", "刚才",
+    "还有", "其他", "录像", "视频", "关键帧", "详细", "展开", "当时",
+)
+
 
 @dataclass
 class ParcelPrecheck:
@@ -53,6 +71,33 @@ def candidate_tokens(text: str) -> list[str]:
         if any(ch.isdigit() for ch in token) and token not in seen:
             seen.append(token)
     return seen
+
+
+def history_parcel_tokens(history_texts) -> list[str]:
+    """Distinct candidate tokens across earlier user messages, in order."""
+    tokens: list[str] = []
+    for text in history_texts:
+        for token in candidate_tokens(text):
+            if token not in tokens:
+                tokens.append(token)
+    return tokens
+
+
+def is_lost_trace_request(user_message: str, history_texts=()) -> bool:
+    """Scope gate: only lost-parcel traces (or follow-ups to one) are allowed.
+
+    A direct request names a parcel-like token together with a lost/trace
+    keyword.  A follow-up names no number but refers to a parcel already
+    mentioned in this conversation ("那这个人的录像呢？").
+    """
+    if candidate_tokens(user_message) and (
+        any(word in user_message for word in _LOST_KEYWORDS)
+        or any(word in user_message.lower() for word in _LOST_KEYWORDS)
+    ):
+        return True
+    return bool(history_parcel_tokens(history_texts)) and any(
+        word in user_message for word in _REFERENCE_KEYWORDS
+    )
 
 
 def _registered(conn, tokens: list[str]) -> list[str]:

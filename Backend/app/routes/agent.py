@@ -22,7 +22,15 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..agent import tools as agent_tools
-from ..agent.parcel_precheck import ParcelPrecheck, augment_message, run_precheck
+from ..agent.parcel_precheck import (
+    FALLBACK_TEXT,
+    ParcelPrecheck,
+    augment_message,
+    candidate_tokens,
+    history_parcel_tokens,
+    is_lost_trace_request,
+    run_precheck,
+)
 from ..core.admission import admit
 from ..agent.runtime import (
     CitationMarkerParser,
@@ -480,16 +488,31 @@ async def _start_chat(
     except OSError:
         pass
     trace = TurnTrace(trace_dir / "current.jsonl")
+    # Scope gate: this agent only handles lost-parcel traces.  Anything else
+    # returns the fallback text without calling the model.
+    history_user_texts = [
+        str(item.get("content") or "") for item in history if item.get("role") == "user"
+    ]
+    allowed = is_lost_trace_request(user_message, history_user_texts)
     # Deterministic lost-parcel precheck: numbers in this message are resolved
     # server-side (registered in the trace, injected into the model prompt)
     # so the answer never depends on the model choosing the right tool.
     precheck = ParcelPrecheck()
-    try:
-        with pool.connection() as conn:
-            precheck = run_precheck(conn, trace, user_message)
-    except Exception:
-        precheck = ParcelPrecheck()
-    model_message = augment_message(user_message, precheck)
+    if allowed:
+        precheck_text = user_message
+        if not candidate_tokens(user_message):
+            precheck_text = (
+                user_message + " " + " ".join(history_parcel_tokens(history_user_texts))
+            )
+        try:
+            with pool.connection() as conn:
+                precheck = run_precheck(conn, trace, precheck_text)
+        except Exception:
+            precheck = ParcelPrecheck()
+    model_message = augment_message(user_message, precheck) if allowed else user_message
+    # A successful lookup delivers evidence cards only: the model's narrative
+    # text is neither streamed nor persisted.
+    suppress_text = bool(precheck.traces)
     cancel = threading.Event()
     queue_: queue.Queue = queue.Queue(maxsize=1024)
     parser = CitationMarkerParser()
@@ -519,7 +542,7 @@ async def _start_chat(
         if cancel.is_set() or not chunk:
             return
         visible, markers = parser.feed(chunk)
-        if visible:
+        if visible and not suppress_text:
             visible_parts.append(visible)
             _put(("delta", visible))
         for marker in markers:
@@ -562,7 +585,10 @@ async def _start_chat(
         error: tuple[str, str] | None = None
         cancelled = False
         try:
-            runtime.run_turn(history, model_message, scope_raw, trace, cancel, emit_raw)
+            if allowed:
+                runtime.run_turn(history, model_message, scope_raw, trace, cancel, emit_raw)
+            else:
+                emit_raw(FALLBACK_TEXT)
         except TurnCancelled:
             cancelled = True
         except RuntimeUnavailableError:
@@ -573,7 +599,7 @@ async def _start_chat(
             cancelled = True
         if not cancelled and error is None:
             tail = parser.flush()
-            if tail:
+            if tail and not suppress_text:
                 visible_parts.append(tail)
                 _put(("delta", tail))
         if not cancelled and error is None:
