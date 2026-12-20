@@ -8,6 +8,7 @@ export const NAV_LINKS = [
   { label: '故事', href: '#story' },
   { label: '转折', href: '#shift' },
   { label: '硬件', href: '#hardware' },
+  { label: '拆解', href: '#teardown' },
   { label: '能力', href: '#capability' },
   { label: '应用', href: '#product' },
   { label: '场景', href: '#scenario' },
@@ -114,7 +115,7 @@ export interface HwPart {
 export const HARDWARE = {
   eyebrow: 'The Hardware',
   title: '为持续感知而生的智能终端',
-  lead: '点开任一部件，看它在整机里承担什么。两个版本共用同一套结构，差别在镜头模组与散热布局。',
+  lead: '先看整机怎么装起来：感知在设备端完成，只把筛选后的事件回传。',
   /** 整机组装演示视频（10s 循环） */
   assembly: {
     src: '/assets/hw-assembly.mp4',
@@ -123,7 +124,12 @@ export const HARDWARE = {
     caption: '从主板、散热到外壳，10 秒看完一台设备如何装配成形',
     alt: '设备由内部主板、风扇与外壳逐步组装为整机的动态演示',
   },
-  teardownLabel: 'Teardown · 部件讲解',
+  /** 硬件区块的三条关键事实 */
+  specs: [
+    { k: '设备端推理', v: '人形检测、跟踪、关键帧提取都在板上完成' },
+    { k: '只传事件', v: '上传筛选后的事件与片段，不传全部视频' },
+    { k: '开箱即装', v: '墙面、货架立柱均可安装，一次标定长期有效' },
+  ],
   variants: [
     { key: 'orange', label: '橙色特别版', image: '/assets/hw-exploded-orange.png' },
     { key: 'black', label: '经典黑色版', image: '/assets/hw-exploded-black.png' },
@@ -284,6 +290,14 @@ export const HARDWARE = {
       },
     ],
   } as Record<'orange' | 'black', HwPart[]>,
+} as const
+
+/** 04b TEARDOWN —— 拆解讲解（独立区块） */
+export const TEARDOWN = {
+  eyebrow: 'Teardown',
+  title: '拆开看，每个部件在做什么',
+  lead: '两个版本共用同一套结构，差别在镜头模组与散热布局。点击热点或部件清单聚焦部件，逐个看它在整机里承担什么。',
+  hint: '点击热点或上方清单聚焦部件，←/→ 逐个浏览，Esc 或点击空白处复位。',
 } as const
 
 /** 05 CAPABILITY —— Bento 网格 */

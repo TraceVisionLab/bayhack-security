@@ -20,21 +20,6 @@ export function Showcase() {
             />
           </figure>
         </Reveal>
-
-        <Reveal delay={0.1}>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            {[
-              { k: '设备端推理', v: '人形检测、跟踪、关键帧提取都在板上完成' },
-              { k: '只传事件', v: '上传筛选后的事件与片段，不传全部视频' },
-              { k: '开箱即装', v: '墙面、货架立柱均可安装，一次标定长期有效' },
-            ].map((item) => (
-              <div key={item.k} className="border-t border-line-dark pt-4">
-                <p className="text-sm font-semibold text-white">{item.k}</p>
-                <p className="mt-1.5 text-sm leading-relaxed text-mist-mid">{item.v}</p>
-              </div>
-            ))}
-          </div>
-        </Reveal>
       </div>
     </section>
   )
