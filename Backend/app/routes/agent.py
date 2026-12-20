@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..agent import tools as agent_tools
+from ..agent.parcel_precheck import ParcelPrecheck, augment_message, run_precheck
 from ..core.admission import admit
 from ..agent.runtime import (
     CitationMarkerParser,
@@ -479,6 +480,16 @@ async def _start_chat(
     except OSError:
         pass
     trace = TurnTrace(trace_dir / "current.jsonl")
+    # Deterministic lost-parcel precheck: numbers in this message are resolved
+    # server-side (registered in the trace, injected into the model prompt)
+    # so the answer never depends on the model choosing the right tool.
+    precheck = ParcelPrecheck()
+    try:
+        with pool.connection() as conn:
+            precheck = run_precheck(conn, trace, user_message)
+    except Exception:
+        precheck = ParcelPrecheck()
+    model_message = augment_message(user_message, precheck)
     cancel = threading.Event()
     queue_: queue.Queue = queue.Queue(maxsize=1024)
     parser = CitationMarkerParser()
@@ -551,7 +562,7 @@ async def _start_chat(
         error: tuple[str, str] | None = None
         cancelled = False
         try:
-            runtime.run_turn(history, user_message, scope_raw, trace, cancel, emit_raw)
+            runtime.run_turn(history, model_message, scope_raw, trace, cancel, emit_raw)
         except TurnCancelled:
             cancelled = True
         except RuntimeUnavailableError:
@@ -565,6 +576,16 @@ async def _start_chat(
             if tail:
                 visible_parts.append(tail)
                 _put(("delta", tail))
+        if not cancelled and error is None:
+            # Attachment guarantee: the model may have answered from the
+            # injected precheck without emitting [[cite:parcel=…]]; the
+            # structured trace is still delivered (and persisted) once.
+            for parcel_no, lost in precheck.traces.items():
+                if any(item.get("parcel_no") == parcel_no for item in attachments):
+                    continue
+                attachment = _trace_attachment(lost)
+                attachments.append(attachment)
+                _put(("trace", attachment))
         visible_all = "".join(visible_parts)
         sent_all = "".join(sent_parts)
         assistant_id = None

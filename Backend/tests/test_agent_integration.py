@@ -364,6 +364,113 @@ def test_parcel_marker_yields_trace_and_persists(client_and_pool):
         _delete_lost_fixture(pool, human_id, parcel_no)
 
 
+def test_precheck_injects_result_and_delivers_trace_without_marker(client_and_pool):
+    """Deterministic precheck: model answers without any marker, trace still sent."""
+    client, pool, app = client_and_pool
+    suffix = _suffix()
+    human_id, parcel_no = f"person-precheck-{suffix}", f"SF{suffix}"
+    shelf, recording_id, event_id, detail_id = _insert_lost_fixture(pool, human_id, parcel_no)
+    seen: dict[str, str] = {}
+
+    def responder(history, user_message, scope, trace, cancel, emit):
+        seen["user_message"] = user_message
+        # Simulate the bad path: plain narrative, no citation markers at all.
+        emit("包裹已定位，时间窗内有一位人物在该货架层有过交互。")
+        return ""
+
+    app.state.agent_runtime.responder = responder
+    session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
+    try:
+        with client.stream(
+            "POST",
+            f"/api/v1/agent/sessions/{session_id}/chat",
+            json={"message": f"快递单号 {parcel_no} 丢了，帮我找找接触过它的人"},
+        ) as response:
+            body = "".join(response.iter_text())
+        events = _parse_sse(body)
+        kinds = [name for name, _ in events]
+        # The model saw the server-side lost-search result, not a bare question.
+        assert "服务端已预检" in seen["user_message"]
+        assert parcel_no in seen["user_message"]
+        assert '"conclusion":"candidates_found"' in seen["user_message"]
+        assert human_id in seen["user_message"]
+        assert f'"event_id":{event_id}' in seen["user_message"]
+        assert "没有快递单号字段" in seen["user_message"]
+        # No marker from the model, yet exactly one trace attachment is delivered.
+        assert kinds.count("trace") == 1 and kinds[-1] == "done" and "citation" not in kinds
+        assert "[[" not in body and "]]" not in body
+        trace = next(payload["trace"] for name, payload in events if name == "trace")
+        assert trace["type"] == "parcel_lost_trace" and trace["parcel_no"] == parcel_no
+        assert trace["conclusion"] == "candidates_found"
+        done = next(payload for name, payload in events if name == "done")
+        assert done["citation_count"] == 0 and done["attachment_count"] == 1
+        stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
+        assistant = stored[1]
+        assert assistant["content"] == "包裹已定位，时间窗内有一位人物在该货架层有过交互。"
+        assert assistant["citations"] == []
+        assert assistant["attachments"] == [trace]
+    finally:
+        _delete_lost_fixture(pool, human_id, parcel_no)
+
+
+def test_precheck_unregistered_number_relays_error_without_attachment(client_and_pool):
+    """Unregistered number: error injected for relay, nothing registered or attached."""
+    client, pool, app = client_and_pool
+    suffix = _suffix()
+    parcel_no = f"SFmissing{suffix}"
+    seen: dict = {}
+
+    def responder(history, user_message, scope, trace, cancel, emit):
+        seen["user_message"] = user_message
+        seen["allowed"] = trace.allowed_parcel(parcel_no)
+        emit("该快递单号未登记，无法追溯。")
+        return ""
+
+    app.state.agent_runtime.responder = responder
+    session_id = client.post("/api/v1/agent/sessions", json={}).json()["id"]
+    with client.stream(
+        "POST",
+        f"/api/v1/agent/sessions/{session_id}/chat",
+        json={"message": f"快递单号 {parcel_no} 丢了，帮我找找接触过它的人"},
+    ) as response:
+        body = "".join(response.iter_text())
+    events = _parse_sse(body)
+    kinds = [name for name, _ in events]
+    assert "parcel_not_registered" in seen["user_message"]
+    assert seen["allowed"] is False
+    assert "trace" not in kinds
+    done = next(payload for name, payload in events if name == "done")
+    assert done["attachment_count"] == 0
+    stored = client.get(f"/api/v1/agent/sessions/{session_id}/messages").json()["items"]
+    assert stored[1]["attachments"] == []
+
+
+def test_precheck_plain_question_has_no_side_effects(client_and_pool):
+    """No parcel-like token in the message: prompt untouched, no attachment."""
+    client, pool, app = client_and_pool
+    seen: dict[str, str] = {}
+
+    def responder(history, user_message, scope, trace, cancel, emit):
+        seen["user_message"] = user_message
+        emit("查询完成。")
+        return ""
+
+    app.state.agent_runtime.responder = responder
+    message = "最近有哪些事件？"
+    with client.stream(
+        "POST",
+        "/api/v1/agent/chat",
+        json={"messages": [{"role": "user", "content": message}]},
+    ) as response:
+        body = "".join(response.iter_text())
+    events = _parse_sse(body)
+    kinds = [name for name, _ in events]
+    assert seen["user_message"] == message
+    assert "trace" not in kinds
+    done = next(payload for name, payload in events if name == "done")
+    assert done["attachment_count"] == 0
+
+
 def test_fabricated_and_duplicate_parcel_markers(client_and_pool):
     client, pool, app = client_and_pool
     suffix = _suffix()

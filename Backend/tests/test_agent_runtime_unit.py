@@ -20,6 +20,7 @@ from app.agent.runtime import (
     _SYSTEM_INSTRUCTIONS,
     _notification_text,
 )
+from app.agent.parcel_precheck import ParcelPrecheck, augment_message, candidate_tokens
 from app.core.config import Settings
 
 
@@ -198,3 +199,25 @@ def test_numeric_shelf_intersection():
     assert _intersect({"shelf_id": 4}, forced) is None
     with pytest.raises(ApiError):
         _parse_scope({"shelf_id": "3"})
+
+
+def test_candidate_tokens_require_digit_and_dedupe():
+    text = "单号 SF000123 和 000a10c9f1c123，还有 SF000123 与纯字母 abcdef 与短数字 12345"
+    assert candidate_tokens(text) == ["SF000123", "000a10c9f1c123"]
+    assert candidate_tokens("最近有哪些事件？") == []
+
+
+def test_augment_message_noop_without_precheck():
+    precheck = ParcelPrecheck()
+    assert precheck.empty
+    assert augment_message("快递单号 SF1 丢了", precheck) == "快递单号 SF1 丢了"
+
+
+def test_augment_message_injects_summaries():
+    precheck = ParcelPrecheck(
+        summaries=[{"parcel_no": "SF000123", "conclusion": "candidates_found"}]
+    )
+    out = augment_message("快递单号 SF000123 丢了", precheck)
+    assert out.startswith("快递单号 SF000123 丢了\n\n【服务端已预检（只读）】")
+    assert '"parcel_no":"SF000123"' in out
+    assert "不要再用事件列表去查包裹字段" in out
