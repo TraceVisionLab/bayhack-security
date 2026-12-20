@@ -1,3 +1,4 @@
+import { BackToTop } from './components/BackToTop'
 import { Brand } from './components/Brand'
 import { Capability } from './components/Capability'
 import { Footer } from './components/Footer'
@@ -36,6 +37,7 @@ export default function App() {
         <Brand />
       </main>
       <Footer />
+      <BackToTop />
     </>
   )
 }

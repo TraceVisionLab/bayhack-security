@@ -1,7 +1,7 @@
 import { ArrowUpRight, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { H5_ENTRY, H5_URL, NAV_LINKS } from '../data/content'
-import { BrandMark } from './BrandMark'
+import { BrandLogo } from './BrandLogo'
 
 /**
  * 顶部导航。
@@ -33,12 +33,9 @@ export function Navbar() {
       }`}
     >
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-4 md:px-8">
-        {/* 标识 */}
-        <a href="#top" className="flex items-center gap-2.5 text-white">
-          <BrandMark className="h-8 w-8" />
-          <span className="text-sm font-semibold tracking-tight md:text-base">
-            TraceScope <span className="text-brand-cyan">Vision</span>
-          </span>
+        {/* 标识：点击回到顶部 */}
+        <a href="#top" className="flex items-center" aria-label="TraceScope Vision · 回到顶部">
+          <BrandLogo tone="dark" className="h-7 w-auto md:h-8" />
         </a>
 
         {/* 桌面端：药丸形链接容器 */}
@@ -99,6 +96,15 @@ export function Navbar() {
                 </a>
               </li>
             ))}
+            <li className="border-b border-line-dark">
+              <a
+                href="#top"
+                className="block py-3.5 text-base text-white/80 transition-colors hover:text-white"
+                onClick={() => setOpen(false)}
+              >
+                回到顶部
+              </a>
+            </li>
           </ul>
           <a
             href={H5_URL}

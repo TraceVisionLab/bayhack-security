@@ -1,21 +1,17 @@
+import { ArrowUp } from 'lucide-react'
 import { NAV_LINKS } from '../data/content'
-import { BrandMark } from './BrandMark'
+import { BrandLogo } from './BrandLogo'
 import { ExternalEntry } from './ExternalEntry'
 
-/** 页脚：品牌一句话 + 锚点导航 + 边界声明。 */
+/** 页脚：品牌一句话 + 锚点导航 + 回到顶部 + 边界声明。 */
 export function Footer() {
   return (
     <footer className="border-t border-line-light bg-concrete py-12">
       <div className="mx-auto w-full max-w-content px-6 md:px-8">
         <div className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between">
           <div className="max-w-sm">
-            <div className="flex items-center gap-2.5">
-              <BrandMark className="h-7 w-7" />
-              <span className="text-sm font-semibold text-ink">
-                TraceScope <span className="text-brand-blue">Vision</span>
-              </span>
-            </div>
-            <p className="mt-3 text-sm leading-relaxed text-ink-mid">
+            <BrandLogo tone="light" className="h-7 w-auto" />
+            <p className="mt-4 text-sm leading-relaxed text-ink-mid">
               让每一次寻找，都不再大海捞针。
             </p>
             <p className="mt-1 font-mono text-xs tracking-[0.06em] text-ink-soft">
@@ -36,8 +32,15 @@ export function Footer() {
                 </li>
               ))}
             </ul>
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
               <ExternalEntry variant="ghost" />
+              <a
+                href="#top"
+                className="inline-flex items-center gap-1 text-sm text-ink-mid transition-colors hover:text-ink"
+              >
+                回到顶部
+                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
             </div>
           </nav>
         </div>
