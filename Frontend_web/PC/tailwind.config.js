@@ -32,10 +32,10 @@ export default {
       },
       fontFamily: {
         sans: [
-          '"Space Grotesk"', '"Noto Sans SC"', '"Source Han Sans CN"',
+          '"Space Grotesk Variable"', '"Noto Sans SC"', '"Source Han Sans CN"',
           'PingFang SC', 'Microsoft YaHei', 'sans-serif',
         ],
-        mono: ['"JetBrains Mono"', 'Consolas', 'monospace'],
+        mono: ['"JetBrains Mono Variable"', 'Consolas', 'monospace'],
       },
       maxWidth: { content: '1120px' },
       borderRadius: { card: '12px' },

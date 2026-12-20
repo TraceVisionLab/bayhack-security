@@ -55,7 +55,7 @@ body {
   margin: 0;
   background: var(--surface-paper);
   color: var(--text-ink);
-  font-family: 'Space Grotesk', 'Noto Sans SC', 'Source Han Sans CN', 'PingFang SC',
+  font-family: 'Space Grotesk Variable', 'Noto Sans SC', 'Source Han Sans CN', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
