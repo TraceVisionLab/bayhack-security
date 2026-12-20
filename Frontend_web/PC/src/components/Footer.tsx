@@ -10,7 +10,7 @@ export function Footer() {
       <div className="mx-auto w-full max-w-content px-6 md:px-8">
         <div className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between">
           <div className="max-w-sm">
-            <BrandLogo tone="light" className="h-7 w-auto" />
+            <BrandLogo tone="light" className="h-7 w-7" />
             <p className="mt-4 text-sm leading-relaxed text-ink-mid">
               让每一次寻找，都不再大海捞针。
             </p>

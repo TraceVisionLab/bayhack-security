@@ -41,7 +41,7 @@ export function Navbar() {
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-4 md:px-8">
         {/* 标识：点击回到顶部 */}
         <a href="#top" aria-label="TraceScope Vision · 回到顶部">
-          <BrandLogo tone="dark" className="h-7 w-auto md:h-8" />
+          <BrandLogo tone="dark" className="h-7 w-7 md:h-8 md:w-8" />
         </a>
 
         {/* 桌面端：药丸形链接容器（首屏显示，滚动后随整条顶部栏隐藏） */}

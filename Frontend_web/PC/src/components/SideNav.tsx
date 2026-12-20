@@ -56,7 +56,7 @@ export function SideNav() {
     >
       <div className="px-5 pt-6">
         <a href="#top" aria-label="TraceScope Vision · 回到顶部">
-          <BrandLogo tone="dark" className="h-7 w-auto" />
+          <BrandLogo tone="dark" className="h-7 w-7" />
         </a>
       </div>
 

@@ -1,32 +1,36 @@
 interface BrandLogoProps {
-  /** dark：深色面上使用（浅色取景框）；light：浅色面上使用（深蓝取景框） */
+  /** dark：深色面上使用；light：浅色面上使用（仅影响字标颜色，图形两端一致） */
   tone?: 'dark' | 'light'
-  /** 图形高度，字标随图形等比 */
+  /** 图形尺寸：方形盒子，内部等比缩放（与 H5 端渲染方式一致） */
   className?: string
 }
 
-const MARK = {
-  dark: '/assets/mark-on-dark.png',
-  light: '/assets/mark-on-light.png',
-} as const
+/** 与 H5 端共用同一份品牌图形资产，保证两端图标完全一致 */
+const MARK_SRC = '/assets/logo-tracescope-mark.png'
+const MARK_W = 775
+const MARK_H = 650
 
 /**
- * 品牌标识：真实品牌图形 + 字标。
- * 图形取自 brand-variants.png 的浅底版（抠白底，四角取景框、轨道、光点完整），
- * 深色面版本把四角取景框改为浅色；字标按品牌规范用「Trace + Scope」双色与 VISION 小字。
+ * 品牌标识：图形 + 字标。
+ * 图形直接使用 H5 端的 `logo-tracescope-mark.png`（透明底原始资产），
+ * 按 H5 的方式渲染：方形盒子 + object-contain 等比缩放。
+ * 字标沿用品牌规范的「Trace + Scope」双色与 VISION 小字。
  */
-export function BrandLogo({ tone = 'dark', className = 'h-7 w-auto md:h-8' }: BrandLogoProps) {
+export function BrandLogo({ tone = 'dark', className = 'h-8 w-8' }: BrandLogoProps) {
   const isDark = tone === 'dark'
   return (
     <span className="inline-flex items-center gap-2.5">
-      <img
-        src={MARK[tone]}
-        alt=""
-        width={259}
-        height={192}
-        className={className}
-        aria-hidden="true"
-      />
+      <span className={`inline-grid shrink-0 place-items-center ${className}`}>
+        <img
+          src={MARK_SRC}
+          alt=""
+          width={MARK_W}
+          height={MARK_H}
+          className="h-full w-full object-contain"
+          aria-hidden="true"
+          draggable={false}
+        />
+      </span>
       <span className="flex flex-col leading-none">
         <span className="text-sm font-bold tracking-tight md:text-base">
           <span className={isDark ? 'text-white' : 'text-ink'}>Trace</span>
