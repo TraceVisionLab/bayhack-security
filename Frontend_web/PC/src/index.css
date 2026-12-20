@@ -1,0 +1,100 @@
+@import '@fontsource-variable/space-grotesk';
+@import '@fontsource-variable/jetbrains-mono';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ===== Design Tokens · 单一事实源 =====
+   色值全部收敛于此，视图层不散落裸 hex。
+   主题只有黑与蓝：石墨黑取自品牌图暗场与黑色哑光硬件，混凝土灰取自墙面；
+   重点色统一走蓝色系，按语境分深蓝 / 亮蓝 / 青蓝三层。 */
+:root {
+  /* surface */
+  --surface-deepest: #0a0b0d;
+  --surface-dark: #101214;
+  --surface-card: #1b1f24;
+  --surface-paper: #f3f4f5;
+  --surface-paper-dim: #e8eaed;
+  /* text */
+  --text-on-dark: #f5f6f7;
+  --text-on-dark-2: #b9bfc7;
+  --text-on-dark-3: #868d96;
+  --text-ink: #12151a;
+  --text-ink-2: #4b5158;
+  --text-ink-3: #868d96;
+  /* brand */
+  --brand-deep: #1b4dff;
+  --brand-blue: #2f8bff;
+  --brand-cyan: #35c8f5;
+  --brand-gradient: linear-gradient(100deg, #1b4dff 0%, #2f8bff 46%, #35c8f5 100%);
+  /* accent：重点色统一走蓝色系，分三层语境 */
+  --accent: #1b4dff;
+  --accent-bright: #2f8bff;
+  --accent-cyan: #35c8f5;
+  --accent-soft: #e6f0ff;
+  /* line */
+  --line-dark: #23272d;
+  --line-mid: #30353d;
+  --line-light: #dcdee2;
+  /* layout */
+  --content-max: 1120px;
+  --radius-card: 12px;
+  /* motion */
+  --ease-enter: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ===== 基座 ===== */
+html {
+  scroll-behavior: smooth;
+  /* 锚点跳转时为固定导航留出空间 */
+  scroll-padding-top: 88px;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-paper);
+  color: var(--text-ink);
+  font-family: 'Space Grotesk', 'Noto Sans SC', 'Source Han Sans CN', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+img,
+video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* 焦点可见（WCAG 键盘可达） */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* 横向轨道：隐藏滚动条但保留滚动能力 */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ===== reduced-motion 降级：一切动效归零，内容直接可读 ===== */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
