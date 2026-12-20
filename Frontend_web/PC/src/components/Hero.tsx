@@ -34,7 +34,7 @@ export function Hero() {
       />
 
       {/* 内容层 */}
-      <div className="relative z-10 mx-auto flex h-full w-full max-w-7xl flex-col justify-between px-6 pb-10 pt-24 md:px-8 md:pb-14 md:pt-28">
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-7xl flex-col justify-between px-6 pb-10 pt-24 md:px-8 md:pb-14 md:pt-28 lg:pt-14">
         {/* 顶部两栏：左说明 / 右对齐数字句 */}
         <div className="grid gap-4 lg:grid-cols-2 lg:gap-12">
           <p className="max-w-xl text-balance text-sm leading-relaxed text-white/80 md:text-base">

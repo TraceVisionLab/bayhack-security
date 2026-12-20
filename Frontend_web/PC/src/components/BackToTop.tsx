@@ -22,7 +22,7 @@ export function BackToTop() {
       type="button"
       aria-label="回到页面顶部"
       onClick={() => window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })}
-      className={`fixed bottom-6 right-6 z-40 grid h-11 w-11 place-items-center rounded-full border border-line-mid bg-graphite-950/85 text-white backdrop-blur-md transition-opacity duration-300 hover:border-accent-bright ${
+      className={`fixed bottom-6 right-6 z-40 grid h-11 w-11 place-items-center rounded-full border border-line-mid bg-graphite-950/85 text-white backdrop-blur-md transition-opacity duration-300 hover:border-accent-bright lg:right-56 ${
         visible ? 'opacity-100' : 'pointer-events-none opacity-0'
       }`}
     >
