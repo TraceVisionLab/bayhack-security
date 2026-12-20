@@ -22,7 +22,7 @@ const citation = {
   event_id: 9, recording_id: 7, action_detail_id: 31, human_id: "person-1", action: "interaction",
   started_at: "2026-12-18T09:10:00.000Z", shelf_id: 3, levels: 3, frame_index: 1, captured_at: null,
 };
-const done = { finish_reason: "stop", citation_count: 1, session_id: 12, message_id: 32 };
+const done = { finish_reason: "stop", citation_count: 1, attachment_count: 0, session_id: 12, message_id: 32 };
 
 afterEach(() => { global.fetch = originalFetch; });
 after(() => { rmSync(testDirectory, { recursive: true, force: true }); });
