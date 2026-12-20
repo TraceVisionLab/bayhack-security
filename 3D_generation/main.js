@@ -2265,4 +2265,7 @@ function spreadNames(dt) {
   }
 }
 const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 0.1)));
+// 头一帧里现编译着色器会把主线程卡住好几秒（嵌在 H5 里时外层页面也跟着卡）。
+// 先把场景里的着色器编译完再开画：编译期间让出主线程，页面照常响应
+const startLoop = () => renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 0.1)));
+renderer.compileAsync(scene, camera).then(startLoop, startLoop);
