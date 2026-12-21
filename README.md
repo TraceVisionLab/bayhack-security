@@ -8,6 +8,13 @@
 
 门口认人，货架取证，后端复核，对话追溯。每个结论都能回到具体的事件、录像和关键帧。
 
+[![BayHack 2026 企业原生AI共创奖](https://img.shields.io/badge/%F0%9F%8F%86_BAYHACK_2026-%E4%BC%81%E4%B8%9A%E5%8E%9F%E7%94%9FAI%E5%85%B1%E5%88%9B%E5%A5%96-2ea44f?style=for-the-badge)](https://github.com/TraceVisionLab/bayhack-security)
+[![BayHack 2026 落地潜力奖](https://img.shields.io/badge/%F0%9F%8F%85_BAYHACK_2026-%E8%90%BD%E5%9C%B0%E6%BD%9C%E5%8A%9B%E5%A5%96-f39c12?style=for-the-badge)](https://github.com/TraceVisionLab/bayhack-security)
+[![BayHack 2026 生活方式奖](https://img.shields.io/badge/%F0%9F%8F%85_BAYHACK_2026-%E7%94%9F%E6%B4%BB%E6%96%B9%E5%BC%8F%E5%A5%96-8e44ad?style=for-the-badge)](https://github.com/TraceVisionLab/bayhack-security)
+[![BayHack 2026 硬件奖](https://img.shields.io/badge/%F0%9F%8F%85_BAYHACK_2026-%E7%A1%AC%E4%BB%B6%E5%A5%96-2980b9?style=for-the-badge)](https://github.com/TraceVisionLab/bayhack-security)
+
+**大湾区黑客松 BayHack 2026 获奖项目**：企业原生 AI 共创奖 · 落地潜力奖 · 生活方式奖 · 硬件奖
+
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%2B%20PostgreSQL-009688)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite-61DAFB)
@@ -205,6 +212,19 @@ python3 3D_generation/tools/edge_replay.py --dry-run     # 先看会报什么
 ## 开发约定
 
 项目采用 [OpenSpec](openspec/) 规范驱动开发。功能变更先在 `openspec/changes/` 下建立提案、设计与任务，再实施。规范文档使用简体中文。
+
+## 共创团队
+
+迹域 TraceScope 由六人团队在 BayHack 2026 现场共创完成：
+
+| 成员 | 方向 | 负责内容 |
+| --- | --- | --- |
+| **Johan** | 后端与云部署 | 负责事件与核查接口、云端部署和各模块联调 |
+| **View** | 算法研发 | 关联视频事件与关键词，定位原始录像片段 |
+| **Celine** | 软硬结合 | 3D 外壳打印，部署算法 |
+| **Hank** | AI Agent | 开发 Agent 服务，为答复附上证据引用 |
+| **Aarin** | 前端开发 | 设计查询、回看、对话和人工核查界面 |
+| **Suerte** | 3D 孪生 | 负责 3D 数字孪生场景与货架层高亮呈现 |
 
 ## 许可证
 
