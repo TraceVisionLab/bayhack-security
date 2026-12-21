@@ -36,8 +36,10 @@ export function StationTwin(props: {
   playingRef.current = props.playing;
 
   const src = useMemo(() => {
-    // Embedded twin always reads the backend; no bundled replay fallback.
-    const query = new URLSearchParams({ embed: "card", source: "api" });
+    // Embedded twin reads the backend; the public demo build (no backend)
+    // uses the bundled replay instead.
+    const demo = import.meta.env.VITE_DEMO_MODE === "mock";
+    const query = new URLSearchParams({ embed: "card", source: demo ? "replay" : "api" });
     if (props.eventId && /^\d+$/.test(props.eventId)) query.set("event", props.eventId);
     return `${TWIN_PAGE}?${query.toString()}`;
   }, [props.eventId]);

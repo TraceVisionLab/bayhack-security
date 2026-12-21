@@ -6,7 +6,7 @@ interface BrandLogoProps {
 }
 
 /** 与 H5 端共用同一份品牌图形资产，保证两端图标完全一致 */
-const MARK_SRC = '/assets/logo-tracescope-mark.png'
+const MARK_SRC = `${import.meta.env.BASE_URL}assets/logo-tracescope-mark.png`
 const MARK_W = 775
 const MARK_H = 650
 

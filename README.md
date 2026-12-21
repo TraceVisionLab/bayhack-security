@@ -15,6 +15,8 @@
 
 **大湾区黑客松 BayHack 2026 获奖项目**：企业原生 AI 共创奖 · 落地潜力奖 · 生活方式奖 · 硬件奖
 
+**在线演示**：[产品介绍页](https://tracevisionlab.github.io/bayhack-security/) · [H5 操作界面](https://tracevisionlab.github.io/bayhack-security/h5/)（演示数据）
+
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%2B%20PostgreSQL-009688)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite-61DAFB)

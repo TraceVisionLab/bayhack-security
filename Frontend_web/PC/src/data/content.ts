@@ -4,7 +4,10 @@
  */
 
 /** H5 操作界面线上地址与入口文案（全站统一） */
-export const H5_URL = 'https://bayhack.linzlab.top/'
+export const H5_URL = import.meta.env.VITE_H5_URL || 'https://bayhack.linzlab.top/'
+
+/** public/ 静态资产路径（适配 GitHub Pages 子路径部署） */
+const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
 export const H5_ENTRY = {
   label: '进入 H5 操作界面',
   shortLabel: '体验 H5 端',
@@ -37,7 +40,7 @@ export const HERO = {
   tagline: 'Anything You Need to Find. Anywhere You Need to Look.',
   ctaPrimary: { label: '看它如何工作', href: '#product' },
   ctaSecondary: { label: '读我们的故事', href: '#story' },
-  hardwareImage: '/assets/hw-hero.png',
+  hardwareImage: asset('assets/hw-hero.png'),
 } as const
 
 /** 02 STORY —— 六章叙事弧（源自品牌文档） */
@@ -125,8 +128,8 @@ export const HARDWARE = {
   lead: '先看整机怎么装起来：感知在设备端完成，只把筛选后的事件回传。',
   /** 整机组装演示视频（10s 循环） */
   assembly: {
-    src: '/assets/hw-assembly.mp4',
-    poster: '/assets/hw-assembly-poster.png',
+    src: asset('assets/hw-assembly.mp4'),
+    poster: asset('assets/hw-assembly-poster.png'),
     label: 'Assembly · 整机组装',
     caption: '从主板、散热到外壳，10 秒看完一台设备如何装配成形',
     alt: '设备由内部主板、风扇与外壳逐步组装为整机的动态演示',
@@ -138,8 +141,8 @@ export const HARDWARE = {
     { k: '开箱即装', v: '墙面、货架立柱均可安装，一次标定长期有效' },
   ],
   variants: [
-    { key: 'orange', label: '橙色特别版', image: '/assets/hw-exploded-orange.png' },
-    { key: 'black', label: '经典黑色版', image: '/assets/hw-exploded-black.png' },
+    { key: 'orange', label: '橙色特别版', image: asset('assets/hw-exploded-orange.png') },
+    { key: 'black', label: '经典黑色版', image: asset('assets/hw-exploded-black.png') },
   ] as const,
   parts: {
     orange: [
@@ -340,10 +343,10 @@ export const PRODUCT = {
   title: '真实的界面，真实的追溯',
   lead: '以下均为 H5 应用运行中的真实截图，非渲染图。这是全页可信度的核心证据。',
   shots: [
-    { src: '/assets/app-device.png', alt: '设备总览', cap: '01 · 设备总览 / 多画面预览' },
-    { src: '/assets/app-trace.png', alt: 'AI 追溯结果', cap: '02 · AI 追溯 / 关键帧证据链' },
-    { src: '/assets/app-twin.png', alt: '数字孪生', cap: '03 · 数字孪生 / 空间轨迹回放' },
-    { src: '/assets/app-events.png', alt: '事件中心', cap: '04 · 事件中心 / 异常告警' },
+    { src: asset('assets/app-device.png'), alt: '设备总览', cap: '01 · 设备总览 / 多画面预览' },
+    { src: asset('assets/app-trace.png'), alt: 'AI 追溯结果', cap: '02 · AI 追溯 / 关键帧证据链' },
+    { src: asset('assets/app-twin.png'), alt: '数字孪生', cap: '03 · 数字孪生 / 空间轨迹回放' },
+    { src: asset('assets/app-events.png'), alt: '事件中心', cap: '04 · 事件中心 / 异常告警' },
   ],
 } as const
 
@@ -383,8 +386,8 @@ export const BRAND = {
     { name: 'Concrete', hex: '#F3F4F5', use: '浅色章节', chip: '#f3f4f5' },
   ],
   assets: [
-    { src: '/assets/brand-logo.png', alt: '品牌主标识', dark: true },
-    { src: '/assets/brand-lockup.png', alt: '品牌横版组合', dark: false },
-    { src: '/assets/brand-variants.png', alt: '品牌变体', dark: false, full: true },
+    { src: asset('assets/brand-logo.png'), alt: '品牌主标识', dark: true },
+    { src: asset('assets/brand-lockup.png'), alt: '品牌横版组合', dark: false },
+    { src: asset('assets/brand-variants.png'), alt: '品牌变体', dark: false, full: true },
   ],
 } as const

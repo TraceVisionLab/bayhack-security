@@ -1,0 +1,83 @@
+name: Deploy demo to GitHub Pages
+
+# 产品介绍页（Frontend_web/PC）部署在站点根路径，H5 操作界面
+# （Frontend_web/H5）部署在 /h5/ 子路径，PC 页的「体验 H5 端」
+# 按钮经 VITE_H5_URL 指向同站 /h5/，两端互相跳转。
+# H5 使用演示数据构建（VITE_DEMO_MODE / VITE_TRACE_MODE = mock），
+# 静态托管上没有后端；真实部署不走这条流水线。
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "Frontend_web/**"
+      - "3D_generation/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            Frontend_web/PC/package-lock.json
+            Frontend_web/H5/package-lock.json
+
+      - name: Build PC product page
+        working-directory: Frontend_web/PC
+        env:
+          VITE_BASE_PATH: /bayhack-security/
+          VITE_H5_URL: /bayhack-security/h5/
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build H5 app (demo data)
+        working-directory: Frontend_web/H5
+        env:
+          VITE_BASE_PATH: /bayhack-security/h5/
+          VITE_DEMO_MODE: mock
+          VITE_TRACE_MODE: mock
+        run: |
+          npm ci
+          npm run build
+
+      - name: Assemble site (PC at root, H5 under /h5/)
+        run: |
+          mkdir -p _site/h5
+          cp -r Frontend_web/PC/dist/. _site/
+          cp -r Frontend_web/H5/dist/. _site/h5/
+          # SPA fallback: deep links into the H5 app serve its index
+          # (built asset URLs are absolute under /bayhack-security/h5/).
+          cp _site/h5/index.html _site/404.html
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
